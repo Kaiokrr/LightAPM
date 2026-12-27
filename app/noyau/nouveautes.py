@@ -1,6 +1,18 @@
 """Ce que l'écran « Quoi de neuf » affiche. La version la plus récente en premier."""
 
 NOUVEAUTES = {
+    "2.1.0": {
+        "en": ["Redrawn overlay: 5 formats (number, badge, ring, graph, board), each made of its theme's own material",
+               "Its gauge is full when you reach your best minute on this game, and it lights up when you beat it",
+               "The whole app moves now: artwork, needle, graphs, pages, switches. Everything stops while you play",
+               "Turn motion off in Settings: Appearance page for the app, Overlay page for the overlay",
+               "lightAPM tells you when a new version is out, and never in the middle of a game"],
+        "fr": ["Overlay redessiné : 5 formats (chiffre, pastille, anneau, tracé, tableau), chacun dans la matière de son thème",
+               "Sa jauge est pleine quand tu atteins ta meilleure minute sur ce jeu, et il s'illumine quand tu la bats",
+               "Toute l'app bouge : décors, aiguille, graphiques, pages, interrupteurs. Tout s'arrête quand tu joues",
+               "Les animations se coupent dans Réglages : page Apparence pour l'app, page Overlay pour l'overlay",
+               "lightAPM te prévient quand une nouvelle version sort, et jamais en pleine partie"],
+    },
     "2.0.0": {
         "en": ["Only your games count now: Lightshot, Discord, browsers and launchers are ignored, even in full screen",
                "Your games are found through Steam, Epic, Riot, Xbox, GOG, Ubisoft and EA. If in doubt, lightAPM asks you",

@@ -3,6 +3,7 @@ import tkinter as tk
 
 import customtkinter as ctk
 
+from interface.animation import animer
 from interface.themes import C
 from interface.widgets import boite, bouton, cliquable, texte
 from noyau import systeme
@@ -20,8 +21,26 @@ def _surgissante(root, contour):
     return w, f
 
 
-def dialogue(root, titre, sous_titre="", points=(), boutons=None, largeur=430, remplir=None):
-    """`boutons` : [(texte, action(w) ou None pour fermer, principal)]. `remplir(cadre, w)` ajoute du contenu."""
+def _entrer(w, x, y, dx=0, dy=0):
+    """Apparaît en fondu, en glissant vers sa place."""
+    w.attributes("-alpha", 0.0)
+    w.geometry(f"+{x + dx}+{y + dy}")
+    w.deiconify()
+
+    def pas(t):
+        w.attributes("-alpha", t)
+        w.geometry(f"+{round(x + dx * (1 - t))}+{round(y + dy * (1 - t))}")
+
+    animer(f"entree{id(w)}", 230, pas)
+
+
+def _sortir(w):
+    animer(f"entree{id(w)}", 260, lambda t: w.attributes("-alpha", 1 - t), fin=w.destroy)
+
+
+def dialogue(root, titre, sous_titre="", points=(), boutons=None, largeur=430, remplir=None, fermer=None):
+    """`boutons` : [(texte, action(w) ou None pour fermer, principal)]. `remplir(cadre, w)` ajoute du contenu.
+    `fermer(w)` remplace la fermeture par Échap."""
     w, f = _surgissante(root, C.BORDER2)
     dedans = boite(f)
     dedans.pack(padx=26, pady=22)
@@ -46,13 +65,12 @@ def dialogue(root, titre, sous_titre="", points=(), boutons=None, largeur=430, r
     bas.pack(fill="x", pady=(8, 0))
     for contenu, action, principal in reversed(boutons or [("OK", None, True)]):
         bouton(bas, contenu, (lambda a=action: a(w)) if action else w.destroy, "plein" if principal else "trait",
-               largeur=120, hauteur=36).pack(side="right", padx=(8, 0))
+               largeur=130, hauteur=36).pack(side="right", padx=(8, 0))
     w.update_idletasks()
     x = root.winfo_rootx() + (root.winfo_width() - w.winfo_reqwidth()) // 2
     y = root.winfo_rooty() + (root.winfo_height() - w.winfo_reqheight()) // 3
-    w.geometry(f"+{max(0, x)}+{max(0, y)}")
-    w.deiconify()
-    w.bind("<Escape>", lambda e: w.destroy())
+    _entrer(w, max(0, x), max(0, y), dy=14)
+    w.bind("<Escape>", lambda e: fermer(w) if fermer else w.destroy())
     try:
         w.grab_set()
         w.focus_force()
@@ -84,9 +102,8 @@ def demander_texte(root, titre, valeur, valider):
 def _en_bas_a_droite(root, w, secondes):
     w.update_idletasks()
     _, _, droite, bas = systeme.zone_travail(root)
-    w.geometry(f"+{droite - w.winfo_reqwidth() - 16}+{bas - w.winfo_reqheight() - 16}")
-    w.deiconify()
-    w.after(int(secondes * 1000), lambda: w.winfo_exists() and w.destroy())
+    _entrer(w, droite - w.winfo_reqwidth() - 16, bas - w.winfo_reqheight() - 16, dx=46)
+    w.after(int(secondes * 1000), lambda: w.winfo_exists() and _sortir(w))
 
 
 def resume_session(root, nom, r, secondes):
@@ -108,8 +125,9 @@ def resume_session(root, nom, r, secondes):
     _en_bas_a_droite(root, w, secondes)
 
 
-def message_bref(root, contenu, secondes=3):
-    w, f = _surgissante(root, C.BORDER2)
+def message_bref(root, contenu, secondes=3, action=None):
+    """Petit message en bas à droite. `action` : ce que fait le clic, en plus de le fermer."""
+    w, f = _surgissante(root, C.ACC if action else C.BORDER2)
     texte(f, contenu, 14, True).pack(padx=20, pady=14)
-    cliquable(f, w.destroy)
+    cliquable(f, lambda: (w.destroy(), action and action()))
     _en_bas_a_droite(root, w, secondes)

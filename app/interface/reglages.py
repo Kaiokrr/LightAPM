@@ -1,22 +1,22 @@
 """Page « Réglages ». Une fonction par rubrique ; tout s'applique et s'enregistre immédiatement."""
-import os
 import time
 import tkinter as tk
 import tkinter.font as tkfont
 from tkinter import colorchooser, filedialog
 
 import customtkinter as ctk
-from PIL import ImageDraw, ImageFont, ImageTk
+from PIL import ImageTk
 
 from detection import windows
-from interface import decors, overlay, themes
+from interface import apercus, decors, overlay, overlay_rendu, themes
+from interface.commandes import Interrupteur, Nav, Segments
 from interface.dialogues import dialogue
 from interface.icones import fabrique
-from interface.themes import C, police
-from interface.widgets import (LARGEUR, Groupe, Nav, Toile, boite, bouton, cliquable, confirmer, defilant, lien,
-                               segments, texte, titre_page)
+from interface.themes import C, police, titre
+from interface.widgets import (LARGEUR, Groupe, Toile, boite, bouton, cliquable, confirmer, defilant, lien, texte,
+                               titre_page)
 from noyau import AUTEUR, NOM, URL_AUTEUR, URL_PROJET, VERSION, systeme
-from noyau.chemins import DATA, POLICES
+from noyau.chemins import DATA
 from noyau.config import cfg
 from noyau.entrees import ANNULER, EFFACER
 from noyau.langue import T, nb_sessions
@@ -35,7 +35,8 @@ def rubriques():
             ("sessions", T("Sessions", "Parties"), T("When a session starts and ends", "Quand une partie commence et se termine")),
             ("raccourcis", T("Hotkeys", "Raccourcis"), T("They work inside your games", "Ils marchent en pleine partie")),
             ("donnees", T("Data", "Données"), T("Your stats stay on this PC", "Tes stats restent sur ce PC")),
-            ("application", "Application", T("Startup, window, updates", "Démarrage, fenêtre, mises à jour")))
+            ("maj", T("Updates", "Mises à jour"), T("New versions come from GitHub", "Les nouvelles versions viennent de GitHub")),
+            ("application", "Application", T("Startup, window, about", "Démarrage, fenêtre, à propos")))
 
 
 class Reglages:
@@ -47,7 +48,8 @@ class Reglages:
         cote = boite(self.page, width=176)
         cote.grid(row=0, column=0, sticky="nsw", padx=(0, 22))
         cote.pack_propagate(False)
-        self.nav = Nav(cote, [(k, n, fabrique(k, 17)) for k, n, _ in rubriques()], self.montrer, taille=13, hauteur=36)
+        self.nav = Nav(cote, [(k, n, fabrique(k)) for k, n, _ in rubriques()], self.montrer, 176, taille=13, hauteur=36)
+        self.nav.pack(anchor="nw")
         self.contenu = boite(self.page)
         self.contenu.grid(row=0, column=1, sticky="nsew")
         self.zone = None
@@ -55,7 +57,7 @@ class Reglages:
 
     def montrer(self, rubrique):
         self.rubrique = self.app.rubrique = rubrique
-        self.apercu = self.statut_maj = None
+        self.apercu = self.statut_maj = self.b_maj = None
         self.touches = {}
         self.app.entrees.capture = None
         if self.zone:
@@ -88,17 +90,17 @@ class Reglages:
         self.app.reglage_change(cle)
         if self.apercu and self.apercu.winfo_exists():
             self.apercu.redessiner()
+            if cle in ("color", "font", "bold", "outline_on", "outline_color"):
+                for cv in self.formats:
+                    cv.redessiner()
 
     def interrupteur(self, g, cle, label, aide=None, suite=None):
-        v = tk.IntVar(value=int(cfg[cle]))
-
-        def clic():
-            self._change(cle, bool(v.get()))
+        def clic(v):
+            self._change(cle, v)
             if suite:
-                suite()
+                self.page.after(210, suite)  # laisse l'interrupteur finir son trajet
 
-        s = ctk.CTkSwitch(g.c, text="", variable=v, width=46, command=clic)
-        g.ligne(label, s, aide, retrait=8)
+        g.ligne(label, Interrupteur(g.c, cfg[cle], clic), aide)
 
     def curseur(self, g, cle, label, a, b, pas, fmt, aide=None, facteur=1):
         """`facteur` : valeur affichée = valeur enregistrée / facteur (ex. secondes montrées en minutes)."""
@@ -132,7 +134,7 @@ class Reglages:
                 suite()
 
         actif = vals.index(cfg[cle]) if cfg[cle] in vals else 0
-        g.ligne(label, segments(g.c, [n for _, n in options], actif, clic), aide)
+        g.ligne(label, Segments(g.c, [n for _, n in options], actif, clic), aide)
 
     def couleur(self, g, cle, label):
         b = bouton(g.c, cfg[cle].upper())
@@ -158,35 +160,46 @@ class Reglages:
         for i in range(2):
             grille.columnconfigure(i, weight=1, uniform="t")
         for i, cle in enumerate(themes.CLES):
-            poser_vignette(vignette(grille, cle, lambda c: self._change("theme", c)), i)
+            apercus.poser_vignette(apercus.vignette_theme(grille, cle, lambda c: self._change("theme", c)), i)
         g.libre(grille)
         self.choix(g, "mode", T("Brightness", "Luminosité"), (("sombre", T("Dark", "Sombre")), ("clair", T("Light", "Clair")),
                                                              ("windows", "Windows")),
                    T("Windows: follows your system setting", "Windows : suit le réglage de ton système"))
-        g = Groupe(z, T("Reading", "Lecture"))
+        g = Groupe(z, T("Comfort", "Confort"))
         self.choix(g, "language", T("Language", "Langue"), (("en", "English"), ("fr", "Français")))
+        self.interrupteur(g, "animations", T("Animations", "Animations"),
+                          T("They stop while you play", "Elles s'arrêtent pendant que tu joues"), suite=self.app.construire)
         tailles = (90, 100, 110, 125)
         actuelle = min(tailles, key=lambda t: abs(t - cfg["scale"]))
         g.ligne(T("Interface size", "Taille de l'interface"),
-                segments(g.c, [f"{t} %" for t in tailles], tailles.index(actuelle), lambda i: self._change("scale", tailles[i])))
+                Segments(g.c, [f"{t} %" for t in tailles], tailles.index(actuelle), lambda i: self._change("scale", tailles[i])))
 
     # ---------- Overlay ----------
     def _overlay(self, z):
-        g = Groupe(z, T("Preview", "Aperçu"))
-        self._apm_apercu = None
-        self.apercu = Toile(g.c, self._dessiner_apercu, 118)
-        g.libre(self.apercu)
+        g = Groupe(z, T("Format", "Format"))
+        grille = boite(g.c)
+        self.formats = []
+        for i, f in enumerate(overlay_rendu.FORMATS):
+            cv = apercus.vignette_format(grille, f, self._style_overlay, self._choisir_format)
+            cv.grid(row=i // 3, column=(i * 2) if i < 3 else (i - 3) * 3, columnspan=2 if i < 3 else 3, sticky="ew", padx=4, pady=4)
+            self.formats.append(cv)
+        for i in range(6):  # trois en haut, deux en bas, sur la même largeur
+            grille.columnconfigure(i, weight=1, uniform="f")
+        g.libre(grille, (4, 14))
 
-        g = Groupe(z, T("Look", "Allure"))
-        self.choix(g, "overlay_style", T("Style", "Style"), (("chiffre", T("Number", "Chiffre")), ("pastille", T("Badge", "Pastille")),
-                                                            ("detail", T("Detailed", "Détaillé"))),
-                   T("Detailed adds your average and peak", "Détaillé ajoute ta moyenne et ton peak"))
+        g = Groupe(z, T("In your game", "Dans ton jeu"))
+        self._apm_apercu = None
+        self.apercu = Toile(g.c, self._dessiner_apercu, 168)
+        g.libre(self.apercu, (4, 8))
         self.curseur(g, "size", T("Size", "Taille"), 8, 96, 1, lambda v: f"{int(v)}")
         self.curseur(g, "opacity", T("Opacity", "Opacité"), .1, 1, .05, lambda v: f"{round(v * 100)} %")
+        self.interrupteur(g, "overlay_anim", T("Animations", "Animations"),
+                          T("Subtle: digits slide, the gauge follows, a flash for a new record",
+                            "Discrètes : les chiffres glissent, la jauge suit, un éclat pour un nouveau record"))
         v = tk.StringVar(value=cfg["suffix"])
         v.trace_add("write", lambda *_: self._change("suffix", v.get()[:12]))
         e = ctk.CTkEntry(g.c, textvariable=v, width=LARGEUR, height=32, corner_radius=C.bouton, border_width=1, font=police(13))
-        g.ligne(T("Text after the number", "Texte après le chiffre"), e)
+        g.ligne(T("Label", "Étiquette"), e, T("\"APM\" if empty", "« APM » si c'est vide"))
 
         g = Groupe(z, T("Colors and font", "Couleurs et police"))
         self.interrupteur(g, "overlay_theme", T("Match the theme", "Suivre le thème"),
@@ -204,7 +217,7 @@ class Reglages:
             combo.bind("<Return>", lambda e: self._change("font", combo.get()))
             g.ligne(T("Font", "Police"), combo, T("Or type a name, then Enter", "Ou tape un nom, puis Entrée"))
             self.interrupteur(g, "bold", T("Bold", "Gras"))
-        self.interrupteur(g, "outline_on", T("Outline", "Contour"), T("Readable on any background", "Lisible sur tous les fonds"),
+        self.interrupteur(g, "outline_on", T("Outline", "Contour"), T("For the Number and Trace formats", "Pour les formats Chiffre et Tracé"),
                           suite=lambda: self.montrer("overlay"))
         if cfg["outline_on"]:
             self.couleur(g, "outline_color", T("Outline color", "Couleur du contour"))
@@ -221,18 +234,32 @@ class Reglages:
         self.interrupteur(g, "start_locked", T("Locked on startup", "Verrouillé au démarrage"),
                           T("Locked, clicks go through it", "Verrouillé, les clics le traversent"))
 
+    def _style_overlay(self, format_, taille):
+        return overlay.style_actuel(cfg, 1, format_, taille)
+
+    def _choisir_format(self, format_):
+        if format_ != cfg["overlay_style"]:
+            self._change("overlay_style", format_)
+            for cv in self.formats:
+                cv.redessiner()
+
     def _dessiner_apercu(self, cv, w, h, s):
-        """Moitié claire, moitié sombre : on voit tout de suite si le chiffre reste lisible partout."""
+        """Moitié jour, moitié nuit, à la vraie taille : on voit tout de suite si c'est lisible partout."""
         e = self.app.etat
         self._apm_apercu = e.apm
-        for i, (haut, bas) in enumerate((("#2a3b4d", "#101820"), ("#cfdde6", "#8fa86a"))):
-            x0, x1 = w * i / 2, w * (i + 1) / 2
-            cv.create_rectangle(x0, 0, x1, h * .62, fill=haut, outline="")
-            cv.create_rectangle(x0, h * .62, x1, h, fill=bas, outline="")
-            taille = min(cfg["size"], 40)
-            apm = e.apm or 214
-            lw, lh = overlay.dessiner(cv, cfg, apm, 186, 262, taille=taille, x0=-4000, y0=0)
-            overlay.dessiner(cv, cfg, apm, 186, 262, taille=taille, x0=int(x0 + (w / 2 - lw) / 2), y0=int((h - lh) / 2))
+        im = apercus.scene(w, h, False).copy()
+        im.paste(apercus.scene(w, h, True).crop((w // 2, 0, w, h)), (w // 2, 0))
+        st = self._style_overlay(cfg["overlay_style"], min(66 * s, max(8, cfg["size"] * self.app.overlay.ppp)).__round__())
+        exemple = apercus.etat_exemple(e.apm if e.actif else 214)
+        exemple.suffixe = cfg["suffix"]
+        dessus = overlay_rendu.dessiner(exemple, st)
+        a = cfg["opacity"]
+        dessus.putalpha(dessus.getchannel("A").point(lambda v: int(v * a)))
+        for cx in (w * .25, w * .75):
+            apercus.poser(im, dessus, cx, h / 2)
+        im = decors.arrondir(im, int(min(C.rayon, 12) * s), C.PANEL, C.BORDER, round(s))
+        self._image_apercu = ImageTk.PhotoImage(im)
+        cv.create_image(0, 0, anchor="nw", image=self._image_apercu)
 
     # ---------- Comptage ----------
     def _comptage(self, z):
@@ -413,6 +440,34 @@ class Reglages:
                 self.app.suivi.supprimer(exe)
         self.montrer("donnees")
 
+    # ---------- Mises à jour ----------
+    def _maj(self, z):
+        g = Groupe(z, T("Your version", "Ta version"))
+        self.b_maj = bouton(g.c, "", self._clic_maj, "plein", LARGEUR + 20, 38)
+        self.statut_maj = g.ligne(f"{NOM} {VERSION}", self.b_maj, "")
+        g.ligne(T("What's new in this version", "Les nouveautés de cette version"), bouton(g.c, T("Read", "Lire"), self.app.quoi_de_neuf))
+        g = Groupe(z, T("Automatic", "Automatique"))
+        self.interrupteur(g, "check_updates", T("Tell me about new versions", "Me prévenir des nouvelles versions"),
+                          T("On startup, then every 4 hours. Never in the middle of a game, and nothing installs without your OK.",
+                            "Au démarrage, puis toutes les 4 heures. Jamais en pleine partie, et rien ne s'installe sans ton accord."))
+        self.actualiser_maj()
+
+    def _clic_maj(self):
+        if self.app.maj.dispo:
+            self.app.proposer_maj()
+        else:
+            self.app.maj.chercher(manuel=True)
+            self.actualiser_maj()
+
+    def actualiser_maj(self):
+        """Le bouton cherche, puis devient « Mettre à jour » quand il y a quelque chose."""
+        maj = self.app.maj
+        if self.b_maj and self.b_maj.winfo_exists():
+            self.statut_maj.configure(text=maj.statut)
+            self.b_maj.configure(text=titre(T("Update now", "Mettre à jour") if maj.dispo else
+                                            T("Check for updates", "Rechercher des mises à jour")),
+                                 state="disabled" if maj.etat in ("cherche", "installe") else "normal")
+
     # ---------- Application ----------
     def _application(self, z):
         g = Groupe(z, T("Startup", "Démarrage"))
@@ -423,11 +478,6 @@ class Reglages:
                           T("Otherwise, to the taskbar", "Sinon, dans la barre des tâches"))
         self.interrupteur(g, "close_to_tray", T("Closing only minimizes", "Fermer ne fait que réduire"),
                           T("Quit from the icon next to the clock", "Quitte alors depuis l'icône à côté de l'horloge"))
-        g = Groupe(z, T("Updates", "Mises à jour"))
-        self.interrupteur(g, "check_updates", T("Check on startup", "Vérifier au démarrage"), T("Nothing installs without your OK", "Rien ne s'installe sans ton accord"))
-        self.statut_maj = g.ligne(f"Version {VERSION}", bouton(g.c, T("Check now", "Vérifier maintenant"), self._verifier_maj),
-                                  self.app.maj.statut or T("Installed", "Installée"))
-        g.ligne(T("What's new", "Nouveautés"), bouton(g.c, T("Read", "Lire"), self.app.quoi_de_neuf))
         g = Groupe(z, T("About", "À propos"))
         g.ligne(T("Setup assistant", "Assistant de départ"), bouton(g.c, T("Run it again", "Relancer"), self.app.relancer_assistant))
         pied = boite(g.c)
@@ -435,48 +485,3 @@ class Reglages:
         lien(pied, T("Source code", "Code source"), URL_PROJET, 13, C.ACC_T).pack(side="right", padx=(18, 0))
         lien(pied, f"github.com/{AUTEUR}", URL_AUTEUR, 13, C.ACC_T).pack(side="right")
         g.libre(pied, (10, 16))
-
-    def _verifier_maj(self):
-        self.statut_maj.configure(text=T("Checking…", "Vérification…"))
-        self.app.maj.verifier(manuel=True)
-
-
-# ---------- Vignettes des thèmes ----------
-_TITRES = {"violet": "ChakraPetch-Bold", "glace": "Barlow-Bold", "braise": "Anton-Regular", "neon": "VT323-Regular",
-           "ambre": "ShareTechMono-Regular", "sakura": "VarelaRound-Regular", "mono": "ArchivoBlack-Regular"}
-
-
-def _police_image(nom, taille):
-    try:
-        return ImageFont.truetype(os.path.join(POLICES, nom + ".ttf"), int(taille))
-    except OSError:
-        return ImageFont.load_default()
-
-
-def poser_vignette(v, i):
-    """Le premier thème sur toute la largeur, les autres deux par deux."""
-    if i == 0:
-        v.grid(row=0, column=0, columnspan=2, sticky="ew", pady=5)
-    else:
-        v.grid(row=(i + 1) // 2, column=(i + 1) % 2, sticky="ew", pady=5, padx=(0, 5) if i % 2 else (5, 0))
-
-
-def vignette(parent, cle, choisir):
-    """Aperçu fidèle d'un thème : son décor, ses couleurs, son nom dans sa propre police."""
-    th = themes.construire(cle, cfg["mode"])
-    choisi = cle == cfg["theme"]
-    fond = C.PANEL if cfg["setup_done"] else C.BG
-
-    def dessiner(cv, w, h, s):
-        im = decors.dessiner(th, w, h, .62 * s)
-        d = ImageDraw.Draw(im)
-        d.text((15 * s, 15 * s), th.nom.upper() if th.capitales else th.nom, fill=th.TXT,
-               font=_police_image(_TITRES[cle], 23 * s * min(1.3, th.kt)))
-        d.text((15 * s, 52 * s), th.desc, fill=th.TXT2, font=_police_image("Barlow-Regular", 14 * s))
-        im = decors.arrondir(im, int(max(th.rayon, 2) * s), fond, C.ACC if choisi else th.BORDER, round((3 if choisi else 1) * s))
-        cv.image = ImageTk.PhotoImage(im)  # garder une référence, sinon Tk l'efface
-        cv.create_image(0, 0, anchor="nw", image=cv.image)
-
-    cv = Toile(parent, dessiner, 86, fond)
-    cliquable(cv, lambda: choisir(cle) if cle != cfg["theme"] else None)
-    return cv

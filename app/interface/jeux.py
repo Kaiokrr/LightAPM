@@ -1,10 +1,10 @@
 """Page « Mes jeux » : comparaison entre les jeux, puis le détail de chacun."""
 from detection.windows import Fenetre
 from interface import dessin
+from interface.commandes import Segments
 from interface.dialogues import demander_texte
 from interface.themes import C, police_canvas, titre
-from interface.widgets import (Toile, boite, bouton, carte, cliquable, confirmer, defilant, segments, texte, titre_bloc,
-                               titre_page)
+from interface.widgets import (Toile, boite, bouton, carte, cliquable, confirmer, defilant, texte, titre_bloc, titre_page)
 from noyau.langue import T, date_courte, date_heure, duree, il_y_a, nb_sessions
 from noyau.stats import JEU, agreger
 
@@ -25,7 +25,8 @@ class Jeux:
         self.page, self._version, self.choisie = None, None, None
         self.construire()
 
-    def construire(self):
+    def construire(self, sens=0):
+        """`sens` : d'où arrive la page (1 : de la droite, on entre dans un jeu ; -1 : on revient)."""
         self.detruire()
         self._version = self.app.suivi.version
         self.page = boite(self.parent)
@@ -35,7 +36,7 @@ class Jeux:
             self.exe = None
             self._liste()
         if self.app.page is self:
-            self.page.pack(fill="both", expand=True)
+            self.app.presenter(self.page, dx=sens * 34)
 
     def detruire(self):
         if self.page:
@@ -51,7 +52,7 @@ class Jeux:
 
     def ouvrir(self, exe):
         self.exe, self.choisie = exe, None
-        self.construire()
+        self.construire(1 if exe else -1)
 
     # --- Liste ---
     def _liste(self):
@@ -65,8 +66,8 @@ class Jeux:
                    T(f"{len(jeux)} games, {duree(total['temps'])} played, {total['avg']} APM on average",
                      f"{len(jeux)} jeux, {duree(total['temps'])} de jeu, {total['avg']} APM de moyenne") if jeux else "")
         if len(jeux) > 1:
-            segments(haut, (T("Recent", "Récents"), "APM", T("Time", "Temps"), "A-Z"), TRIS.index(self.app.tri),
-                     self._trier).pack(side="right", anchor="s")
+            Segments(haut, (T("Recent", "Récents"), "APM", T("Time", "Temps"), "A-Z"), TRIS.index(self.app.tri),
+                     self._trier, fond=C.BG).pack(side="right", anchor="s")
         zone = defilant(self.page)
         zone.pack(fill="both", expand=True)
         if not jeux:
@@ -82,14 +83,14 @@ class Jeux:
                    largeur=160, hauteur=36).pack(anchor="w", padx=20, pady=(14, 20))
             return
         maxi = max(agreger(a["sessions"])["peak"] for _, a in jeux) or 1
-        for exe, a in jeux:
-            self._ligne(zone, exe, a, maxi)
+        for i, (exe, a) in enumerate(jeux):
+            self._ligne(zone, exe, a, maxi, min(i, 8) * 55)
 
     def _trier(self, i):
         self.app.tri = TRIS[i]
         self.construire()
 
-    def _ligne(self, zone, exe, a, maxi):
+    def _ligne(self, zone, exe, a, maxi, delai):
         """Un jeu : nom, barre moyenne/peak à la même échelle que les autres, chiffres."""
         g = agreger(a["sessions"])
         c = carte(zone)
@@ -101,7 +102,8 @@ class Jeux:
         texte(t, a["name"] if len(a["name"]) < 27 else a["name"][:25] + "…", 16, True, width=215).pack(anchor="w")
         texte(t, f"{nb_sessions(g['n'])}, {duree(g['temps'])}, {il_y_a(a['sessions'][-1]['end'])}", 12,
               couleur=C.MUTED).pack(anchor="w")
-        Toile(c, lambda cv, w, h, k: dessin.barre(cv, 2, w - 6, h / 2, g["avg"] / maxi, g["peak"] / maxi, k), 28).grid(
+        Toile(c, lambda cv, w, h, k: dessin.barre(
+            cv, 2, w - 6, h / 2, g["avg"] / maxi * cv.avance, g["peak"] / maxi * cv.avance, k), 28, entree=560, delai=delai).grid(
             row=0, column=1, sticky="ew", padx=6)
         for col, (val, lib, coul) in enumerate(((g["avg"], T("average", "moyenne"), C.TXT if C.filet else C.ACC_T),
                                                 (g["peak"], "peak", C.TXT)), start=2):
@@ -158,7 +160,7 @@ class Jeux:
         self.titre_courbe.pack(side="left")
         self.note = texte(ligne, "", 12, couleur=C.MUTED)
         self.note.pack(side="right")
-        self.toile = Toile(c, lambda cv, w, h, s: self._courbe(cv, w, h, s, ss), 210)
+        self.toile = Toile(c, lambda cv, w, h, s: self._courbe(cv, w, h, s, ss), 210, entree=700)
         self.toile.pack(fill="x", padx=m, pady=(4, 14))
         self._table(zone, ss)
         self._suppression(zone, exe)
@@ -184,8 +186,8 @@ class Jeux:
         y = dessin.grille(cv, gauche, droite, haut, bas, vmin, vmax, pas, s)
         n, bord = len(vals), 10 * s
         xs = [gauche + bord + (droite - gauche - 2 * bord) * (i / (n - 1) if n > 1 else .5) for i in range(n)]
-        dessin.courbe(cv, [(x, y(v)) for x, v in zip(xs, vals)], bas, s,
-                      [(x, y(p), y(b)) for x, (p, b) in zip(xs, bande)] if bande else None)
+        pts, plage = [(x, y(v)) for x, v in zip(xs, vals)], [(x, y(p), y(b)) for x, (p, b) in zip(xs, bande)] if bande else None
+        dessin.courbe(cv, dessin.jusqu_a(pts, cv.avance), bas, s, plage and dessin.jusqu_a(plage, cv.avance))
         cv.create_text(xs[0], h - 8 * s, anchor="w" if n > 1 else "center", fill=C.DIM, font=f, text=bouts[0])
         if n > 1:
             cv.create_text(xs[-1], h - 8 * s, anchor="e", fill=C.DIM, font=f, text=bouts[1])
@@ -225,7 +227,7 @@ class Jeux:
         self.choisie = None if self.choisie is s else s
         for r, fond in self.rangees:
             r.configure(fg_color=C.BANDE if r is rangee and self.choisie else fond)
-        self.toile.redessiner()
+        self.toile.rejouer(450)
 
     def _suppression(self, zone, exe):
         b = bouton(zone, T("Delete this game's stats", "Supprimer les stats de ce jeu"), genre="danger", largeur=230)

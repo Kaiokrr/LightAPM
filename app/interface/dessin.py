@@ -118,6 +118,18 @@ def courbe(cv, points, bas, s=1.0, bande=None, fond=None, dernier=True):
         forme(x - r, y - r, x + r, y + r, fill=C.ACC2 if C.filet else C.ACC_T, outline=fond or C.PANEL, width=2 * s)
 
 
+def jusqu_a(points, part):
+    """Le début d'une ligne, coupé à `part` (0 à 1) : sert à la tracer progressivement."""
+    if part >= 1 or len(points) < 2:
+        return points
+    x = max(.05, part * (len(points) - 1))
+    i = int(x)
+    if x - i < .01:  # jamais deux points confondus : Tk trace alors n'importe quoi
+        return points[:i + 1]
+    bout = tuple(a + (b - a) * (x - i) for a, b in zip(points[i], points[min(i + 1, len(points) - 1)]))
+    return points[:i + 1] + [bout]
+
+
 def grille(cv, x0, x1, haut, bas, vmin, vmax, pas, s=1.0):
     """Lignes horizontales et graduations. Renvoie la fonction valeur -> y."""
     def y(v):
@@ -127,5 +139,5 @@ def grille(cv, x0, x1, haut, bas, vmin, vmax, pas, s=1.0):
     for v in range(vmin, vmax + 1, pas):
         pointille = {"dash": (2, 4)} if C.courbe in ("batons", "points") else {}
         cv.create_line(x0, y(v), x1, y(v), fill=C.TRACK, **pointille)
-        cv.create_text(x0 - 8 * s, y(v), anchor="e", fill=C.DIM, font=f, text=str(v))
+        cv.create_text(x0 - 8 * s, y(v), anchor="e", fill=C.DIM, font=f, text=str(v), tags="axe")
     return y

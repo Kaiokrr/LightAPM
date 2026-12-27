@@ -15,7 +15,7 @@ import unittest
 
 RACINE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 BASE = "https://raw.githubusercontent.com/Kaiokrr/LightAPM/main/"
-TEXTES = (".py", ".txt")
+TEXTES = (".py", ".txt", ".md")
 
 
 def lire(chemin):
@@ -52,6 +52,12 @@ def main():
                    "notes": NOUVEAUTES[version]["en"], "notes_fr": NOUVEAUTES[version]["fr"], "files": empreintes},
                   f, ensure_ascii=False, indent=2)
         f.write("\n")
+    for nom in ("README.md", "README.fr.md"):  # le numéro affiché en haut des README
+        chemin = os.path.join(RACINE, nom)
+        if os.path.exists(chemin):
+            texte = re.sub(r"badge/version-[\d.]+-", f"badge/version-{version}-", lire(chemin).decode("utf-8"))
+            with open(chemin, "w", encoding="utf-8", newline="\n") as f:
+                f.write(texte)
     print(f"version.json prêt : {version}, {len(empreintes)} fichiers.")
 
 

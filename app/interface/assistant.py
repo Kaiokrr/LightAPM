@@ -1,12 +1,11 @@
 """Assistant du premier démarrage : langue et thème, overlay, démarrage. Trois étapes, tout reste modifiable."""
-import tkinter as tk
-
 import customtkinter as ctk
 
 from interface import themes
-from interface.reglages import poser_vignette, vignette
+from interface.apercus import poser_vignette, vignette_theme
+from interface.commandes import Interrupteur, Segments
 from interface.themes import C
-from interface.widgets import boite, bouton, carte, defilant, segments, texte, titre_page
+from interface.widgets import boite, bouton, carte, defilant, texte, titre_page
 from noyau.config import cfg
 from noyau.langue import T
 
@@ -62,22 +61,20 @@ class Assistant:
         g.grid(row=0, column=0, sticky="w", padx=m, pady=12)
         texte(g, nom, 15, True).pack(anchor="w")
         texte(g, aide, 13, couleur=C.MUTED, largeur=520).pack(anchor="w")
-        v = tk.IntVar(value=int(cfg[cle]))
-        ctk.CTkSwitch(c, text="", variable=v, width=46, command=lambda: self.app.reglage_change(cle, bool(v.get()))).grid(
-            row=0, column=1, padx=(8, m - 8 if m > 8 else 0))
+        Interrupteur(c, cfg[cle], lambda v: self.app.reglage_change(cle, v)).grid(row=0, column=1, padx=(8, m))
 
     def _bienvenue(self):
         haut = boite(self.zone)
         haut.pack(fill="x", padx=(0, 8), pady=(0, 12))
-        segments(haut, ("English", "Français"), int(cfg["language"] == "fr"),
-                 lambda i: self.app.reglage_change("language", ("en", "fr")[i]), 34).pack(side="left")
-        segments(haut, (T("Dark", "Sombre"), T("Light", "Clair")), int(themes.est_clair(cfg["mode"])),
-                 lambda i: self.app.reglage_change("mode", ("sombre", "clair")[i]), 34).pack(side="right")
+        Segments(haut, ("English", "Français"), int(cfg["language"] == "fr"),
+                 lambda i: self.app.reglage_change("language", ("en", "fr")[i]), 34, C.BG).pack(side="left")
+        Segments(haut, (T("Dark", "Sombre"), T("Light", "Clair")), int(themes.est_clair(cfg["mode"])),
+                 lambda i: self.app.reglage_change("mode", ("sombre", "clair")[i]), 34, C.BG).pack(side="right")
         grille = boite(self.zone)
         grille.pack(fill="x", padx=(0, 8))
         for i, cle in enumerate(themes.CLES):
             grille.columnconfigure(i % 2, weight=1, uniform="t")
-            poser_vignette(vignette(grille, cle, lambda c: self.app.reglage_change("theme", c)), i)
+            poser_vignette(vignette_theme(grille, cle, lambda c: self.app.reglage_change("theme", c)), i)
 
     def _comptage(self):
         self._interrupteur("count_keys", T("Keyboard", "Clavier"), T("Holding a key counts once.", "Une touche maintenue compte une fois."))

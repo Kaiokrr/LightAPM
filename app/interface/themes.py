@@ -17,18 +17,21 @@ SYSTEME, MONO = "Segoe UI", "Consolas"
 # Palette de base : fond, carte, texte, accent, accent lisible en texte, seconde couleur, texte sur accent
 THEMES = {
     "violet": dict(
+        images=("ChakraPetch-Bold", "Barlow-Bold"),  # titre et petits textes dessinés dans une image
         nom=("Nebula", "Nébuleuse"), desc=("Deep space, soft glow", "Espace profond, lueur douce"),
         sombre=("#0b0715", "#150e26", "#f4effd", "#a855f7", "#c79bff", "#5fd4ff", "#12081f"),
         clair=("#f1ecfb", "#ffffff", "#24143f", "#8b35e6", "#7424cc", "#0e7fae", "#ffffff"),
         polices=(SYSTEME, "Chakra Petch", "Chakra Petch"), fichiers=("ChakraPetch-Bold",), gras=(True, True),
         rayon=14, bouton=10, trait=1, nav="pilule", barres="rondes", courbe="aire"),
     "glace": dict(
+        images=("Barlow-Bold", "Barlow-Bold"),  # titre et petits textes dessinés dans une image
         nom=("Frost", "Givre"), desc=("Cut crystal", "Cristal taillé"),
         sombre=("#07141d", "#0e212d", "#e9f6fb", "#38bdf8", "#7dd3fc", "#a5f3e4", "#04121b"),
         clair=("#e4eef5", "#fbfdff", "#0c2636", "#0a76b4", "#0869a3", "#0f8a7a", "#ffffff"),
         polices=("Barlow", "Barlow", "Barlow"), fichiers=("Barlow-Regular", "Barlow-Bold"), gras=(True, True),
         rayon=4, bouton=3, trait=1, nav="barre", barres="fines", courbe="ligne", taille=1.08),
     "braise": dict(
+        images=("Anton-Regular", "BarlowCondensed-Medium"),  # titre et petits textes dessinés dans une image
         nom=("Arcade", "Arcade"), desc=("Straight off the cabinet", "Sortie de la borne"),
         sombre=("#17060a", "#260b11", "#fff3ea", "#ff3347", "#ff6b6b", "#ffd23a", "#1b0306"),
         clair=("#ffe9d6", "#fff8f0", "#2c0a0c", "#e0182d", "#bf1024", "#8a5a00", "#ffffff"),
@@ -36,6 +39,7 @@ THEMES = {
         gras=(False, False), rayon=0, bouton=0, trait=2, nav="bloc", barres="penchees", courbe="escalier",
         taille=1.2, capitales=True),
     "neon": dict(
+        images=("VT323-Regular", "IBMPlexMono-Bold"),  # titre et petits textes dessinés dans une image
         nom=("Terminal", "Terminal"), desc=("Phosphor on glass", "Du phosphore sur du verre"),
         sombre=("#030a05", "#06130a", "#b9f5c6", "#3ee06a", "#5cf286", "#e6ff8a", "#021004"),
         clair=("#e3ecdf", "#f0f6ec", "#12311b", "#1d7a38", "#17652d", "#6a5c00", "#ffffff"),
@@ -44,6 +48,7 @@ THEMES = {
         gras=(False, False), rayon=0, bouton=0, trait=1, nav="invite", barres="caracteres", courbe="batons",
         taille=.94, taille_titre=1.36),
     "ambre": dict(
+        images=("ShareTechMono-Regular", "Barlow-Bold"),  # titre et petits textes dessinés dans une image
         nom=("Cockpit", "Cockpit"), desc=("Instruments at night", "Instruments de nuit"),
         sombre=("#14171a", "#1d2226", "#f3ead7", "#ffab1a", "#ffc04d", "#5fc6d6", "#1c1200"),
         clair=("#dfe2de", "#f3f4f0", "#23282b", "#a46100", "#8f5500", "#0f6f80", "#ffffff"),
@@ -52,12 +57,14 @@ THEMES = {
         gras=(False, False), rayon=6, bouton=4, trait=1, nav="voyant", barres="segments", courbe="points",
         taille=1.08),
     "sakura": dict(
+        images=("VarelaRound-Regular", "VarelaRound-Regular"),  # titre et petits textes dessinés dans une image
         nom=("Sakura", "Sakura"), desc=("Round and gentle", "Tout en rondeur"),
         sombre=("#21101a", "#2f1925", "#ffeaf2", "#f472a8", "#ff9cc4", "#ffd3a8", "#2a0a18"),
         clair=("#ffeef4", "#ffffff", "#4c1c33", "#cf2f6d", "#c22b66", "#a0651c", "#ffffff"),
         polices=("Varela Round", "Varela Round", "Varela Round"), fichiers=("VarelaRound-Regular",),
         gras=(False, False), rayon=22, bouton=16, trait=0, nav="pilule", barres="rondes", courbe="douce"),
     "mono": dict(
+        images=("ArchivoBlack-Regular", "Barlow-Bold"),  # titre et petits textes dessinés dans une image
         nom=("Ink", "Encre"), desc=("One brush stroke", "Un coup de pinceau"),
         sombre=("#000000", "#000000", "#ffffff", "#ffffff", "#ffffff", "#ff5a4d", "#000000"),
         clair=("#ffffff", "#ffffff", "#000000", "#000000", "#000000", "#d3261a", "#ffffff"),

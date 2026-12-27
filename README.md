@@ -7,7 +7,7 @@
 **Your live APM on top of your games, and your stats for every game, session after session.**
 
 ![Windows 10/11](https://img.shields.io/badge/Windows-10%20%7C%2011-a855f7?style=flat-square)
-![Version](https://img.shields.io/badge/version-2.0.0-a855f7?style=flat-square)
+![Version](https://img.shields.io/badge/version-2.1.0-a855f7?style=flat-square)
 ![Python](https://img.shields.io/badge/Python-3.9%2B-2a2140?style=flat-square)
 ![Free](https://img.shields.io/badge/price-free-2a2140?style=flat-square)
 [![MIT License](https://img.shields.io/badge/license-MIT-2a2140?style=flat-square)](LICENSE)
@@ -35,14 +35,16 @@
 | | |
 | --- | --- |
 | **Only your games** | Steam, Epic, Riot, Xbox, GOG, Ubisoft, EA, emulators: the game you're playing is recognized on its own. Browsers, Discord, screenshot tools and launchers are ignored, even in full screen. |
-| **Unobtrusive overlay** | A number, a badge or a detailed view, anywhere on your screen. Once locked, clicks go right through it. It hides on the desktop and comes back in game. |
+| **Overlay drawn for your theme** | Five formats: number, badge, ring, graph, board. Put it anywhere on your screen: once locked, clicks go right through it. It hides on the desktop and comes back in game. |
+| **Alive, never in the way** | Artwork, needle, graphs and pages move. Everything stops while you play, and it can all be turned off. |
 | **Per-game stats** | Average, peak and low of every session, your progress over time, and each session minute by minute. |
 | **7 themes** | Not just a color: font, shapes, charts and artwork all change. Dark or light, with no restart. |
 | **AFK pause** | Step away from the keyboard and your APM freezes. Come back and it picks up exactly where it left off. |
 | **End-of-session summary** | A small card with your average, peak and low. |
 | **Your data stays home** | Everything is on your PC. CSV export in one click. |
 | **One-click install** | `lightAPM.exe` installs everything it needs on first launch. |
-| **Updates** | Offered on startup, never installed without your OK. English or French. |
+| **Updates** | The app tells you when a new version is out, never in the middle of a game. Nothing installs without your OK. |
+| **English or French** | Switch in the setup assistant or in **Settings › Appearance**. |
 
 ## Installation
 
@@ -101,7 +103,7 @@ You can change them in **Settings › Hotkeys**, and add one to pause counting o
 <summary><b>Does lightAPM record what I type?</b></summary>
 <br>
 No. It counts actions; it doesn't keep the keys. Everything stays on your PC, in the <code>data/</code> folder.
-The only Internet connection is used to check whether a new version exists (you can turn it off in <b>Settings › Application</b>).
+The only Internet connection is used to check whether a new version exists (you can turn it off in <b>Settings › Updates</b>).
 </details>
 
 <details>
@@ -169,7 +171,7 @@ pythonw app/lightapm.py
 2. Run `python outils/publier.py`: it runs the tests and writes `version.json` with the hash of every file.
 3. Push to `main`.
 
-On the next launch, the app offers the update, downloads the files that changed, checks their hashes, then restarts and
+On the next launch, or within 4 hours if it's already open, the app offers the update, downloads the files that changed, checks their hashes, then restarts and
 shows "What's new". If anything is missing, nothing is replaced.
 </details>
 

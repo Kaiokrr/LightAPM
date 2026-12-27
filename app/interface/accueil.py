@@ -1,12 +1,12 @@
 """Page « En direct » : le jeu en cours, ta courbe des deux dernières minutes, tes dernières parties."""
-import math
+import time
 import tkinter as tk
 import tkinter.font as tkfont
 
 import customtkinter as ctk
 from PIL import ImageTk
 
-from interface import decors, dessin
+from interface import ambiances, animation, decors, dessin
 from interface.themes import C, police_canvas, titre
 from interface.widgets import Toile, boite, bouton, carte, cliquable, defilant, texte, titre_bloc
 from noyau.langue import T, chrono, duree, il_y_a
@@ -23,7 +23,9 @@ class Accueil:
         self.questions = boite(self.page)
         self.hero = Toile(self.page, self._hero, HAUTEUR_HERO, C.BG)
         self.hero.pack(fill="x", padx=(0, 8))
-        self._textes, self._affiche = {}, {}
+        self._textes, self._affiche, self.vie = {}, {}, None
+        self._vu, self._cible = 0.0, float(app.etat.apm)  # le chiffre monte jusqu'à l'APM à l'ouverture
+        self._reste, self._pas_x, self._tete, self._nouveau = 0.0, 1.0, None, False
 
         c = carte(self.page)
         c.pack(fill="x", padx=(0, 8), pady=(14, 0))
@@ -41,10 +43,11 @@ class Accueil:
 
     # --- Bandeau illustré ---
     def _hero(self, cv, w, h, s):
-        im = decors.dessiner(C, w, h, s)
+        im = decors.dessiner(C, w, h, s) if C.cle != "mono" else decors.encre(w, h, C, s, 0, False)
         im = decors.arrondir(im, int(C.rayon * s), C.BG, None if C.filet else C.BORDER, int(C.trait * s))
         self._image = ImageTk.PhotoImage(im)  # garder une référence, sinon Tk l'efface
-        cv.create_image(0, 0, anchor="nw", image=self._image)
+        cv.create_image(0, 0, anchor="nw", image=self._image, tags="fond")
+        self.vie = ambiances.creer(cv, w, h, s)
         g = (4 if C.filet else 26) * s
         grand, petit = police_canvas(74 if C.capitales else 88, "chiffre", s, True), police_canvas(17, "ui", s, True)
         self._textes = {
@@ -57,8 +60,30 @@ class Accueil:
         self._bas_unite = base + tkfont.Font(font=petit).metrics("descent")
         cv.coords(self._textes["apm"], g - 3 * s, base + tkfont.Font(font=grand).metrics("descent"))
         self._affiche = {}
-        self._geo = (w, h, s)
+        self._geo, self._ne = (w, h, s), time.monotonic()
         self.direct(self.app.etat)
+        self._ecrire_apm(round(self._vu))
+        if animation.moteur.actif:
+            animation.moteur.ambiance("direct", self._vivre)
+        else:
+            self.vie.fixe(self.app.etat.apm)
+
+    def _vivre(self, dt):
+        """Une image de plus : le décor bouge, le chiffre rejoint l'APM, la courbe défile."""
+        apm = self.app.etat.apm if self.app.etat.actif else 0
+        self.vie.pas(dt, apm)
+        ecart = self._cible - self._vu
+        self._vu = self._cible if abs(ecart) < .6 else self._vu + ecart * min(1, dt * 9)
+        self._ecrire_apm(round(self._vu))
+        if self._reste > 0:
+            d = min(self._reste, self._pas_x * dt)
+            self._reste -= d
+            self.courbe.move("defile", -d, 0)
+            if self._tete:
+                item, y0, y1, r = self._tete
+                y = y1 + (y0 - y1) * self._reste / self._pas_x
+                x = self.courbe.coords(item)[0] + r
+                self.courbe.coords(item, x - r, y - r, x + r, y + r)
 
     def direct(self, e):
         """Appelé à chaque rafraîchissement : ne touche que ce qui a changé."""
@@ -70,28 +95,32 @@ class Accueil:
                     "libre": (T("Counting everywhere", "Comptage partout"), C.ACC_T),
                     "off": (T("Game detection is off", "Détection des jeux désactivée"), C.MUTED)}
         lib, coul = libelles[e.etat]
-        nom = e.nom or T("Launch a game, I'll take it from there", "Lance un jeu, je m'occupe du reste")
-        voulu = {"etat": lib, "nom": titre(nom), "apm": str(e.apm), "unite": "APM"}
+        nom = titre(e.nom or T("Launch a game, I'll take it from there", "Lance un jeu, je m'occupe du reste"))
         cv = self.hero
-        for cle, val in voulu.items():
-            if self._affiche.get(cle) != (val, coul):
-                self._affiche[cle] = (val, coul)
-                if cle == "nom":
-                    cv.itemconfig(self._textes["nom"], text=val,
-                                  font=police_canvas(23 if e.nom else 17, "titre", self._geo[2], True))
-                    self._raccourcir_nom(val)
-                    continue
-                cv.itemconfig(self._textes[cle], text=val)
-                if cle == "etat":
-                    cv.itemconfig(self._textes["etat"], fill=coul)
-                    cv.itemconfig(self._textes["point"], fill=coul)
-                    actif = C.TXT if C.filet else C.ACC_T  # hors jeu, le dernier APM reste affiché mais s'efface
-                    cv.itemconfig(self._textes["apm"], fill=actif if e.actif else C.DIM)
-                elif cle == "apm":
-                    x = cv.bbox(self._textes["apm"])[2] + 10 * self._geo[2]
-                    cv.coords(self._textes["unite"], x, self._bas_unite)
-                    if C.cle == "ambre":
-                        self._aiguille(e.apm)
+        if self._affiche.get("etat") != (lib, coul):
+            self._affiche["etat"] = (lib, coul)
+            cv.itemconfig(self._textes["etat"], text=lib, fill=coul)
+            cv.itemconfig(self._textes["point"], fill=coul)
+            # hors jeu, le dernier APM reste affiché mais s'efface
+            cv.itemconfig(self._textes["apm"], fill=(C.TXT if C.filet else C.ACC_T) if e.actif else C.DIM)
+        if self._affiche.get("nom") != nom:
+            self._affiche["nom"] = nom
+            cv.itemconfig(self._textes["nom"], text=nom, font=police_canvas(23 if e.nom else 17, "titre", self._geo[2], True))
+            self._raccourcir_nom(nom)
+        self._cible = e.apm
+        if not animation.moteur.actif or not animation.moteur.visible():
+            self._vu = e.apm
+            self._ecrire_apm(e.apm)
+            if not animation.moteur.actif or time.monotonic() - self._ne > .8:  # pas regardé : décor posé, sans bouger
+                self.vie.fixe(e.apm if e.actif else 0)
+
+    def _ecrire_apm(self, apm):
+        if self._affiche.get("apm") != apm:
+            self._affiche["apm"] = apm
+            cv = self.hero
+            cv.itemconfig(self._textes["apm"], text=str(apm))
+            cv.itemconfig(self._textes["unite"], text="APM")
+            cv.coords(self._textes["unite"], cv.bbox(self._textes["apm"])[2] + 10 * self._geo[2], self._bas_unite)
 
     def _raccourcir_nom(self, val):
         """Un nom de jeu trop long ne doit pas passer sur l'illustration."""
@@ -100,20 +129,11 @@ class Accueil:
             val = val[:-2].rstrip("… ") + "…"
             cv.itemconfig(self._textes["nom"], text=val)
 
-    def _aiguille(self, apm):
-        """Thème Cockpit : l'instrument du décor indique vraiment l'APM (0 à 400)."""
-        w, h, s = self._geo
-        cx, cy, r = decors.centre_cadran(w, h)
-        a = math.radians(180 + 180 * min(1, apm / 400))
-        self.hero.delete("aiguille")
-        self.hero.create_line(cx - math.cos(a) * 14 * s, cy - math.sin(a) * 14 * s, cx + math.cos(a) * r * .8,
-                              cy + math.sin(a) * r * .8, fill=C.TXT, width=3 * s, capstyle="round", tags="aiguille")
-        self.hero.create_oval(cx - 9 * s, cy - 9 * s, cx + 9 * s, cy + 9 * s, fill=C.ACC, outline="", tags="aiguille")
-
     # --- Courbe en direct ---
     def _courbe(self, cv, w, h, s):
         vals = list(self.app.historique)
         gauche, droite, haut, bas = 34 * s, w - 10 * s, 10 * s, h - 10 * s
+        self._reste, self._tete = 0.0, None
         if len(vals) < 3:
             cv.create_text(0, h / 2, anchor="w", fill=C.MUTED, font=police_canvas(13, "ui", s),
                            text=T("Your curve appears here as soon as you play.",
@@ -126,9 +146,25 @@ class Accueil:
         vmin, vmax, pas = dessin.echelle(min(vals), max(vals))
         y = dessin.grille(cv, gauche, droite, haut, bas, vmin, vmax, pas, s)
         n, maxi = len(vals), max(len(vals), {"batons": 40, "points": 24}.get(C.courbe, 120))
-        x0 = droite - (droite - gauche) * (n - 1) / (maxi - 1)
-        pts = [(x0 + (droite - x0) * i / max(1, n - 1), y(v)) for i, v in enumerate(vals)]
-        dessin.courbe(cv, pts, bas, s)
+        self._pas_x = (droite - gauche) / (maxi - 1)
+        # le nouveau point entre par la droite, caché derrière une marge, et glisse à sa place en une seconde
+        defile = self._nouveau and C.courbe not in ("batons", "points") and animation.moteur.actif and animation.moteur.visible()
+        self._nouveau = False
+        bout = droite + (self._pas_x if defile else 0)
+        pts = [(bout - (n - 1 - i) * self._pas_x, y(v)) for i, v in enumerate(vals)]
+        avant = set(cv.find_all())
+        dessin.courbe(cv, pts, bas, s, dernier=not defile)
+        if defile:
+            for item in set(cv.find_all()) - avant:
+                cv.addtag_withtag("defile", item)
+            cv.create_rectangle(droite, 0, w, h, fill=C.PANEL, outline="")
+            cv.create_rectangle(0, 0, gauche - 1, h, fill=C.PANEL, outline="")
+            cv.tag_raise("axe")
+            r = 4.5 * s
+            forme = cv.create_oval if C.rayon else cv.create_rectangle
+            self._tete = (forme(droite - r, pts[-2][1] - r, droite + r, pts[-2][1] + r, fill=C.ACC2 if C.filet else C.ACC_T,
+                                outline=C.PANEL, width=2 * s), pts[-2][1], pts[-1][1], r)
+            self._reste = self._pas_x
 
     # --- Chiffres de la partie ---
     def _figures(self):
@@ -176,7 +212,7 @@ class Accueil:
     def seconde(self, e):
         self._remplir_figures(e)
         if e.actif or not self._affiche.get("courbe"):
-            self._affiche["courbe"] = True
+            self._affiche["courbe"] = self._nouveau = True
             self.courbe.redessiner()
         if self.app.suivi.version != self._version:
             self._version = self.app.suivi.version
@@ -225,20 +261,22 @@ class Accueil:
                   couleur=C.MUTED, largeur=560).pack(anchor="w")
             return
         maxi = max(s["peak"] for _, _, s in sessions) or 1
-        for nom, exe, s in sessions:
+        for i, (nom, exe, s) in enumerate(sessions):
             c = carte(self.bas)
             c.pack(fill="x", pady=(0, 6))
             c.columnconfigure(2, weight=1)
             m = 4 if C.filet else 16
             texte(c, nom, 14, True, width=170).grid(row=0, column=0, sticky="w", padx=(m, 10), pady=11)
             texte(c, f"{il_y_a(s['end'])}, {duree(s['duration'])}", 12, couleur=C.MUTED, width=170).grid(row=0, column=1, sticky="w")
-            cv = Toile(c, lambda cv, w, h, k, s=s: dessin.barre(cv, 2, w - 4, h / 2, s["avg"] / maxi, s["peak"] / maxi, k), 24)
+            cv = Toile(c, lambda cv, w, h, k, s=s: dessin.barre(
+                cv, 2, w - 4, h / 2, s["avg"] / maxi * cv.avance, s["peak"] / maxi * cv.avance, k), 24, entree=520, delai=60 * i)
             cv.grid(row=0, column=2, sticky="ew", padx=(12, 12))
             texte(c, str(s["avg"]), 18, True, C.TXT if C.filet else C.ACC_T, "chiffre", anchor="e", width=52).grid(
                 row=0, column=3, padx=(0, m))
             cliquable(c, lambda x=exe: self.app.ouvrir_jeu(x), None if C.filet else c)
 
     def detruire(self):
+        animation.moteur.oublier("direct")
         try:
             self.page.destroy()
         except tk.TclError:

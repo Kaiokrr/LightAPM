@@ -1,4 +1,5 @@
 """La fenêtre principale et la boucle de l'app : relie le comptage, le suivi des jeux, l'overlay et les pages."""
+import time
 import tkinter as tk
 from collections import deque
 from types import SimpleNamespace
@@ -6,17 +7,18 @@ from types import SimpleNamespace
 import customtkinter as ctk
 from PIL import Image
 
-from detection.windows import nom_programme
-from interface import dialogues, themes
+from detection import windows
+from interface import animation, commandes, dialogues, themes
 from interface.accueil import Accueil
 from interface.assistant import Assistant
+from interface.commandes import Nav
 from interface.icones import fabrique, icone
 from interface.jeux import Jeux
 from interface.overlay import Overlay
 from interface.reglages import Reglages
 from interface.themes import C, titre
 from interface.tray import Tray
-from interface.widgets import Nav, boite, bouton, image_ctk, lien, texte
+from interface.widgets import boite, bouton, image_ctk, lien, texte
 from noyau import AUTEUR, NOM, URL_AUTEUR, VERSION, systeme
 from noyau.apm import Compteur
 from noyau.chemins import LOGO, TUILE, journaliser
@@ -39,7 +41,8 @@ class App:
         self.tri, self.rubrique, self.etape_assistant = "recent", "apparence", 0
         self.page = self.contenu = self._dialogue_maj = self._sauver = None
         self.nom_page = "direct"
-        self._tics = 0
+        self._tics, self._images, self._maj_annoncee = 0, 0, False
+        self._voile, self._tour_voile, self._sous_voile = None, 0, False  # voir _reconstruire_en_fondu
 
         themes.appliquer(cfg["theme"], cfg["mode"])
         ctk.set_widget_scaling(cfg["scale"] / 100)
@@ -49,6 +52,10 @@ class App:
         self.root.minsize(980, 620)
         self.root.geometry(cfg["win_geom"] if systeme.geometrie_valide(cfg["win_geom"]) else "1040x740")
 
+        self.anim = animation.demarrer(self.root)
+        self.anim.visible = self._regardee
+        self._regard = (0.0, False)
+
         self.compteur = Compteur(cfg)
         self.entrees = Entrees(cfg, self.compteur, self.demandes)
         self.stats = Stats()
@@ -57,7 +64,8 @@ class App:
         self.maj = MiseAJour(self.demandes)
         self.tray = Tray(self.demandes)
         self.etat = self._lire_etat()
-        self.overlay = Overlay(self.root, cfg)
+        self.overlay = Overlay(self.root, cfg, self.demandes)
+        self._record, self._minutes = 0, {}
         self.overlay.sur_changement = self._ecrire_boutons_overlay
         self.construire()
 
@@ -71,6 +79,7 @@ class App:
     def construire(self):
         """(Re)dessine toute la fenêtre avec le thème et la langue du moment."""
         themes.appliquer(cfg["theme"], cfg["mode"])
+        commandes.vider_memoire()
         ancien, self.page = self.contenu, None
         self.root.configure(fg_color=C.BG)
         self.contenu = boite(self.root, C.BG)
@@ -84,7 +93,43 @@ class App:
             ancien.destroy()
         self.root.update_idletasks()
         systeme.colorer_titre(self.root, C.COTE if cfg["setup_done"] else C.BG, C.TXT)
-        self.overlay.redessiner()
+        self.overlay.restyler()
+
+    def _reconstruire_en_fondu(self):
+        """Changer de thème : un voile à la nouvelle couleur passe devant pendant que tout se redessine."""
+        if not self.anim.actif or not self.root.winfo_viewable():
+            self.construire()
+            return
+        self._tour_voile += 1  # un autre thème choisi entre-temps : le même voile repart, l'ancien passage s'arrête là
+        tour = self._tour_voile
+        if not (self._voile and self._voile.winfo_exists()):
+            self._voile = tk.Toplevel(self.root)
+            self._voile.withdraw()
+            self._voile.overrideredirect(True)
+            self._voile.attributes("-topmost", True, "-alpha", 0.0)
+        voile, depart = self._voile, float(self._voile.attributes("-alpha"))
+        voile.configure(bg=themes.construire(cfg["theme"], cfg["mode"]).BG)
+        voile.geometry(f"{self.root.winfo_width()}x{self.root.winfo_height()}+{self.root.winfo_rootx()}+{self.root.winfo_rooty()}")
+        voile.deiconify()
+
+        def derriere():
+            self._sous_voile = self.anim.retenu = True
+            try:
+                self.construire()
+            finally:
+                self._sous_voile = False
+                self.root.after(30, lever)
+
+        def lever():
+            try:
+                self.root.update()  # Windows peint tout, à l'abri du voile
+            except tk.TclError:  # l'app vient d'être quittée
+                return
+            if tour == self._tour_voile:
+                self.anim.retenu = False
+                self.anim.animer("voile", 300, lambda t: voile.attributes("-alpha", 1 - t), fin=voile.destroy)
+
+        self.anim.animer("voile", 130, lambda t: voile.attributes("-alpha", depart + (1 - depart) * t), fin=derriere)
 
     def _cadre(self):
         """Barre latérale : logo, pages, commandes de l'overlay, signature."""
@@ -105,7 +150,8 @@ class App:
         nav = boite(cote)
         nav.pack(fill="x", padx=10)
         self.nav = Nav(nav, (("direct", T("Live", "En direct"), fabrique("direct")), ("jeux", T("My games", "Mes jeux"), fabrique("jeux")),
-                             ("reglages", T("Settings", "Réglages"), fabrique("reglages"))), self.aller, hauteur=42)
+                             ("reglages", T("Settings", "Réglages"), fabrique("reglages"))), self.aller, 186, hauteur=42, fond=C.COTE)
+        self.nav.pack()
 
         pied = boite(cote)
         pied.pack(side="bottom", fill="x", padx=16, pady=(10, 14))
@@ -113,6 +159,7 @@ class App:
         texte(pied, f"v{VERSION}", 11, couleur=C.MUTED).pack(side="right")
         o = boite(cote)
         o.pack(side="bottom", fill="x", padx=12, pady=(0, 4))
+        self.b_maj = bouton(o, "", self.proposer_maj, "plein", 180, 36)  # n'apparaît que s'il y a une mise à jour
         self.info_overlay = texte(o, "", 12, couleur=C.MUTED, largeur=170)
         self.info_overlay.pack(fill="x", padx=4, pady=(0, 8))
         self.b_verrou = bouton(o, "", self._basculer_verrou, largeur=180, hauteur=36, compound="left")
@@ -122,6 +169,7 @@ class App:
         self.zone = boite(self.contenu)
         self.zone.pack(side="left", fill="both", expand=True, padx=(26, 18), pady=(24, 18))
         self._ecrire_boutons_overlay()
+        self._montrer_maj()
 
     def _ecrire_boutons_overlay(self):
         if not cfg["setup_done"] or not getattr(self, "b_verrou", None) or not self.b_verrou.winfo_exists():
@@ -147,8 +195,15 @@ class App:
             self.page = Jeux(self.zone, self)
         else:
             self.page = Reglages(self.zone, self, self.rubrique)
-        self.page.page.pack(fill="both", expand=True)
+        self.presenter(self.page.page, dy=16)
         self.nav.montrer(nom)
+
+    def presenter(self, page, dx=0, dy=0):
+        """Pose une page dans la fenêtre ; elle glisse de quelques pixels jusqu'à sa place."""
+        if self._sous_voile:  # personne ne verrait le glissement
+            dx = dy = 0
+        page.place(x=dx, y=dy, relwidth=1, relheight=1)
+        self.anim.animer("page", 210, lambda t: page.place(x=round(dx * (1 - t)), y=round(dy * (1 - t)), relwidth=1, relheight=1))
 
     def ouvrir_jeu(self, exe):
         self.aller("jeux")
@@ -166,12 +221,12 @@ class App:
         if cle in RECONSTRUIRE:
             if cle == "scale":
                 ctk.set_widget_scaling(cfg["scale"] / 100)
-            self.root.after(10, self.construire)
+            self.root.after(10, self._reconstruire_en_fondu)
         elif cle == "autostart":
             systeme.regler_autostart(cfg["autostart"])
         elif cle in ("track_apps", "count_only_games", "screens", "ask_unknown"):
             self.suivi.relire()
-        self.overlay.redessiner()
+        self.overlay.restyler()
         self.overlay.actualiser()
         self.enregistrer_bientot()
 
@@ -204,6 +259,30 @@ class App:
                                moyenne=round(s.moyenne) if s and s.duree >= 30 else 0, peak=round(max(minutes)) if minutes else 0,
                                actif=self.compteur.ouvert and not afk and not pause)
 
+    def _regardee(self):
+        """La fenêtre est-elle au premier plan ? Sinon le décor s'arrête : en jeu, il ne coûte rien."""
+        t = time.monotonic()
+        if t - self._regard[0] > .25:
+            oui = bool(self.root.winfo_viewable()) and not self.suivi.actuel
+            if oui and windows.WIN:
+                oui = windows.fenetre_active() == systeme.poignee(self.root)
+            self._regard = (t, oui)
+        return self._regard[1]
+
+    def _suivre_record(self):
+        """Une fois par seconde en jeu : la jauge de l'overlay est pleine à ton record, et un record se fête."""
+        s = self.etat.session
+        if not s:
+            return
+        passe = max((x["peak"] for x in self.stats.apps.get(s.exe, {}).get("sessions", ())), default=0)
+        n = len(s.minutes)
+        if self._minutes.get(s.exe, (None, 0)) != (s.debut, n):
+            avant = max([passe] + s.minutes[:-1])
+            if n and passe and s.minutes[-1] > avant and self._minutes.get(s.exe, (None, 0))[0] == s.debut:
+                self.overlay.celebrer()
+            self._minutes = {s.exe: (s.debut, n)}
+        self._record = max([150, passe] + s.minutes)
+
     def _boucle_suivi(self):
         try:
             vu = derniere_entree_windows()
@@ -219,6 +298,8 @@ class App:
                     self.page.seconde(self.etat)
                 if systeme.appel_recu():
                     self._ouvrir()
+                self._surveiller_maj()
+                self._suivre_record()
         except Exception:
             journaliser()
         self.root.after(PERIODE_SUIVI, self._boucle_suivi)
@@ -229,9 +310,10 @@ class App:
                 if self._traiter(*self.demandes.popleft()):
                     return
             self.etat = e = self._lire_etat()
-            self.overlay.maj(e.apm, e.moyenne, e.peak, not e.actif)
-            if self.page and self.root.winfo_viewable():
-                self.page.direct(e)
+            self.overlay.maj(e.apm, e.moyenne, e.peak, not e.actif, tuple(self.historique)[-66::3], e.apm / max(150, self._record))
+            self._images += 1
+            if self.page and (self._regardee() or self._images % 4 == 0) and self.root.winfo_viewable():
+                self.page.direct(e)  # derrière un jeu, la fenêtre se contente de quelques images par seconde
         except Exception:
             journaliser()
         self.root.after(cfg["refresh"], self._boucle)
@@ -245,6 +327,8 @@ class App:
         elif nom == "pause":
             pause = self.compteur.basculer_pause()
             self.annoncer(T("Counting paused", "Comptage en pause") if pause else T("Counting again", "Le comptage reprend"))
+        elif nom == "overlay_pose":
+            self.overlay.pose(*args)
         elif nom == "marquer":
             self._marquer()
         elif nom == "capturee":
@@ -255,15 +339,18 @@ class App:
         elif nom == "quitter":
             self.quitter()
             return True
-        elif nom in ("maj_dispo", "maj_statut"):
-            if isinstance(self.page, Reglages) and self.page.statut_maj and self.page.statut_maj.winfo_exists():
-                self.page.statut_maj.configure(text=self.maj.statut)
-            if nom == "maj_dispo":
-                self._proposer_maj()
-        elif nom == "maj_progres" and self._dialogue_maj.winfo_exists():
-            self._dialogue_maj.statut.configure(text=T(f"Downloading, {args[0]:.0%}", f"Téléchargement, {args[0] * 100:.0f} %"))
-        elif nom == "maj_echec" and self._dialogue_maj.winfo_exists():
-            self._dialogue_maj.statut.configure(text=args[0], text_color=C.DANGER)
+        elif nom == "maj_etat":
+            self._montrer_maj()
+            if args[0] and self.maj.dispo:  # recherche demandée depuis les réglages
+                self.proposer_maj()
+        elif nom in ("maj_progres", "maj_echec"):
+            echec = nom == "maj_echec"
+            if self._dialogue_ouvert():
+                self._dialogue_maj.statut.configure(
+                    text=args[0] if echec else T(f"Downloading, {args[0]:.0%}", f"Téléchargement, {args[0] * 100:.0f} %"),
+                    text_color=C.DANGER if echec else C.MUTED)
+            if echec:
+                self._montrer_maj()
         elif nom == "maj_faite":
             systeme.relancer()
             self.quitter()
@@ -277,7 +364,7 @@ class App:
             self.annoncer(T("No program in front", "Aucun programme au premier plan"))
             return
         devient_jeu = not self.suivi.verdict.jeu
-        self.suivi.choisir(f.exe, devient_jeu, f.chemin, nom_programme(f.chemin, f.exe))
+        self.suivi.choisir(f.exe, devient_jeu, f.chemin, windows.nom_programme(f.chemin, f.exe))
         nom = self.stats.nom(f.exe)
         self.annoncer(T(f"{nom} is now a game", f"{nom} est maintenant un jeu") if devient_jeu else
                       T(f"{nom} is now ignored", f"{nom} est maintenant ignoré"))
@@ -297,18 +384,60 @@ class App:
         dialogues.dialogue(self.root, T(f"What's new in {VERSION}", f"Quoi de neuf dans la {VERSION}"),
                            points=notes(VERSION, cfg["language"]), largeur=480, boutons=[(T("Got it", "Compris"), None, True)])
 
-    def _proposer_maj(self):
-        if self._dialogue_maj and self._dialogue_maj.winfo_exists():
+    # ---------- Mises à jour ----------
+    def _surveiller_maj(self):
+        """Une fois par seconde : cherche quand c'est l'heure, et propose au bon moment, jamais en pleine partie."""
+        if self.maj.c_est_l_heure():
+            self.maj.chercher()
+        if not self.maj.a_proposer or self.suivi.actuel or not cfg["setup_done"] or self._dialogue_ouvert():
+            return
+        if self.root.winfo_viewable():
+            if self.root.grab_current() is None:  # une autre boîte de dialogue est peut-être ouverte
+                self.proposer_maj()
+        elif not self._maj_annoncee:  # réduit à côté de l'horloge : une petite carte, qui ouvre l'app au clic
+            self._maj_annoncee = True
+            dialogues.message_bref(self.root, T(f"lightAPM {self.maj.manifeste['version']} is available. Click to update.",
+                                                f"lightAPM {self.maj.manifeste['version']} est disponible. Clique pour mettre à jour."),
+                                   15, self._ouvrir)
+
+    def _dialogue_ouvert(self):
+        return bool(self._dialogue_maj and self._dialogue_maj.winfo_exists())
+
+    def proposer_maj(self):
+        """« Une mise à jour est disponible. Veux-tu mettre à jour ? » Non : on n'en reparle qu'au prochain démarrage."""
+        if self._dialogue_ouvert() or not self.maj.dispo:
             return
 
-        def lancer(w):
+        def non(w):
+            if self.maj.etat != "installe":  # trop tard pour changer d'avis pendant l'installation
+                self.maj.refuser()
+                w.destroy()
+
+        def oui(w):
             w.statut.configure(text=T("Downloading…", "Téléchargement…"), text_color=C.MUTED)
             self.maj.installer()
 
+        v = self.maj.manifeste["version"]
         self._dialogue_maj = dialogues.dialogue(
-            self.root, self.maj.statut, T(f"You have version {VERSION}. lightAPM restarts by itself afterwards.",
-                                          f"Tu as la version {VERSION}. lightAPM redémarre tout seul ensuite."),
-            self.maj.notes(), [(T("Later", "Plus tard"), None, False), (T("Update", "Mettre à jour"), lancer, True)], 480)
+            self.root, T("An update is available", "Une mise à jour est disponible"),
+            T(f"lightAPM {v} is out, you have {VERSION}. Do you want to update? Your stats and settings are kept, and "
+              f"the app restarts by itself.",
+              f"lightAPM {v} est sortie, tu as la {VERSION}. Veux-tu mettre à jour ? Tes stats et tes réglages sont "
+              f"gardés, et l'app redémarre toute seule."),
+            self.maj.notes(), [(T("No, later", "Non, plus tard"), non, False), (T("Yes, update", "Oui, mettre à jour"), oui, True)],
+            480, fermer=non)
+
+    def _montrer_maj(self):
+        """Rappel discret dans la barre latérale, et état dans les réglages."""
+        if isinstance(self.page, Reglages):
+            self.page.actualiser_maj()
+        b = getattr(self, "b_maj", None)
+        if b and b.winfo_exists():
+            if self.maj.dispo:
+                b.configure(text=titre(T(f"Update to {self.maj.manifeste['version']}", f"Installer la {self.maj.manifeste['version']}")))
+                b.pack(fill="x", pady=(0, 14), before=self.info_overlay)
+            else:
+                b.pack_forget()
 
     # ---------- Fenêtre ----------
     def _icone(self):
@@ -353,6 +482,7 @@ class App:
         self._sauver_tout()
         self.suivi.arreter()
         self.tray.cacher()
+        self.overlay.fermer()
         self.root.destroy()
 
     # ---------- Assistant ----------
@@ -382,8 +512,6 @@ class App:
             self.root.after(900, self.quoi_de_neuf)
         cfg["last_version"] = VERSION
         cfg.enregistrer()
-        if cfg["check_updates"]:
-            self.root.after(5000, self.maj.verifier)
         self.root.mainloop()
 
 

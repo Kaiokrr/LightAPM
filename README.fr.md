@@ -7,7 +7,7 @@
 **Ton APM en direct par-dessus tes jeux, et tes stats par jeu, session après session.**
 
 ![Windows 10/11](https://img.shields.io/badge/Windows-10%20%7C%2011-a855f7?style=flat-square)
-![Version](https://img.shields.io/badge/version-2.0.0-a855f7?style=flat-square)
+![Version](https://img.shields.io/badge/version-2.1.0-a855f7?style=flat-square)
 ![Python](https://img.shields.io/badge/Python-3.9%2B-2a2140?style=flat-square)
 ![Gratuit](https://img.shields.io/badge/prix-gratuit-2a2140?style=flat-square)
 [![Licence MIT](https://img.shields.io/badge/licence-MIT-2a2140?style=flat-square)](LICENSE)
@@ -35,14 +35,15 @@
 | | |
 | --- | --- |
 | **Seulement tes jeux** | Steam, Epic, Riot, Xbox, GOG, Ubisoft, EA, émulateurs : le jeu ouvert est reconnu tout seul. Navigateurs, Discord, captures d'écran et lanceurs sont ignorés, même en plein écran. |
-| **Overlay discret** | Un chiffre, une pastille ou un affichage détaillé, où tu veux sur l'écran. Verrouillé, les clics le traversent. Il se cache sur le bureau et revient en jeu. |
+| **Overlay dessiné pour ton thème** | Cinq formats : chiffre, pastille, anneau, tracé, tableau. Place-le où tu veux sur l'écran : verrouillé, les clics le traversent. Il se cache sur le bureau et revient en jeu. |
+| **Vivant, jamais gênant** | Décors, aiguille, graphiques et pages s'animent. Tout s'arrête quand tu joues, et tout peut se couper. |
 | **Stats par jeu** | Moyenne, peak et low de chaque partie, ta progression au fil des parties, et chaque partie minute par minute. |
 | **7 thèmes** | Pas juste une couleur : police, formes, graphiques et décor changent. En sombre ou en clair, sans redémarrer. |
 | **Pause AFK** | Tu lâches le clavier ? L'APM se fige. Tu reprends ? Il repart exactement où il en était. |
 | **Résumé de fin de partie** | Une petite carte avec ta moyenne, ton peak et ton low. |
 | **Tes données chez toi** | Tout reste sur ton PC. Export CSV en un clic. |
 | **Installation en un clic** | `lightAPM.exe` installe tout ce qu'il faut au premier lancement. |
-| **Mises à jour** | Proposées au démarrage, jamais installées sans ton accord. |
+| **Mises à jour** | L'app te prévient toute seule quand une nouvelle version sort, jamais en pleine partie. Rien ne s'installe sans ton accord. |
 
 ## Installation
 
@@ -102,7 +103,7 @@ Modifiables dans **Réglages › Raccourcis**, où tu peux aussi en ajouter pour
 <summary><b>Est-ce que lightAPM enregistre ce que je tape ?</b></summary>
 <br>
 Non. Il compte les actions, il ne garde pas les touches. Tout reste sur ton PC, dans le dossier <code>data/</code>.
-La seule connexion à Internet sert à vérifier s'il existe une nouvelle version (désactivable dans <b>Réglages › Application</b>).
+La seule connexion à Internet sert à vérifier s'il existe une nouvelle version (désactivable dans <b>Réglages › Mises à jour</b>).
 </details>
 
 <details>
@@ -168,7 +169,7 @@ pythonw app/lightapm.py
 2. Lance `python outils/publier.py` : il lance les tests et écrit `version.json` avec l'empreinte de chaque fichier.
 3. Pousse sur `main`.
 
-Au démarrage suivant, l'app propose la mise à jour, télécharge les fichiers modifiés, vérifie leurs empreintes, puis
+Au démarrage suivant, ou dans les 4 heures si elle est déjà ouverte, l'app propose la mise à jour, télécharge les fichiers modifiés, vérifie leurs empreintes, puis
 redémarre et affiche « Quoi de neuf ». Si quelque chose manque, rien n'est remplacé.
 </details>
 

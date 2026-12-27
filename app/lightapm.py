@@ -22,7 +22,7 @@ import subprocess
 import sys
 import urllib.request
 
-VERSION = "2.0.0"
+VERSION = "2.1.0"
 APP = os.path.dirname(os.path.abspath(__file__))
 RACINE = os.path.dirname(APP)
 URL_VERSION = "https://raw.githubusercontent.com/Kaiokrr/LightAPM/main/version.json"

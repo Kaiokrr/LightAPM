@@ -202,8 +202,8 @@ def petales(w, h, t, s):
     return _poser(im, _lisse(w, h, dessin))
 
 
-def encre(w, h, t, s):
-    """Un ensō : le cercle tracé d'un seul coup de pinceau."""
+def encre(w, h, t, s, part=1.0, point=True):
+    """Un ensō : le cercle tracé d'un seul coup de pinceau. `part` : où en est le geste (0 à 1)."""
     im = Image.new("RGB", (w, h), t.PANEL)
     cx, cy, rayon = w * .84, h * .52, h * .40
     r = random.Random(5)
@@ -216,14 +216,17 @@ def encre(w, h, t, s):
             pts = []
             for i in range(n):
                 u = i / (n - 1)
-                if u > sec:
+                if u > sec * part:
                     break
                 a = math.radians(-60 + 318 * u)
                 epais = h * .15 * (math.sin(min(1, u * 5) * math.pi / 2) * (1 - .55 * u))
                 q = rayon * (1 + .05 * math.sin(a * 2)) + decal * epais
                 pts.append(((cx + math.cos(a) * q) * k, (cy + math.sin(a) * q) * k))
-            d.line(pts, fill=_rgba(t.TXT, r.uniform(.75, 1)), width=max(1, int(h * .0085 * k)), joint="curve")
-        q = h * .035
+            teinte = _rgba(t.TXT, r.uniform(.75, 1))
+            if len(pts) < 2:
+                continue
+            d.line(pts, fill=teinte, width=max(1, int(h * .0085 * k)), joint="curve")
+        q = h * .035 if point else 0
         d.ellipse([(cx - q) * k, (cy - q) * k, (cx + q) * k, (cy + q) * k], fill=_rgba(t.ACC2, 1))
 
     return _poser(im, _lisse(w, h, trait))

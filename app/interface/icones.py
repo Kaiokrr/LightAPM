@@ -70,6 +70,10 @@ def _dessiner(cle, couleur, taille):
         cadre(3, 3, 21, 21, 3)
         ligne((3, 8.5), (21, 8.5))
         rond(5.4, 5, 7, 6.6, True)
+    elif cle == "maj":
+        ligne((12, 3), (12, 15))
+        ligne((7, 10), (12, 15), (17, 10))
+        ligne((4, 20.5), (20, 20.5))
     elif cle == "cadenas":
         cadre(4.5, 10.5, 19.5, 21, 2, True)
         d.arc(P((7.5, 3), (16.5, 15)), 180, 360, fill=couleur, width=w)
@@ -90,6 +94,11 @@ def icone(cle, couleur, taille=18):
     return image_ctk(_dessiner(cle, couleur, taille), (taille, taille))
 
 
-def fabrique(cle, taille=18):
-    """Icône dont la couleur sera choisie plus tard (navigation)."""
-    return partial(icone, cle, taille=taille)
+def image(cle, couleur, pixels):
+    """Image Pillow à la taille exacte, pour un Canvas."""
+    return _dessiner(cle, couleur, pixels).resize((pixels, pixels), Image.LANCZOS)
+
+
+def fabrique(cle):
+    """Icône dont la couleur et la taille seront choisies plus tard (navigation)."""
+    return partial(image, cle)

@@ -4,6 +4,7 @@ import webbrowser
 
 import customtkinter as ctk
 
+from interface import animation
 from interface.themes import C, police, titre
 from noyau.langue import T
 
@@ -129,66 +130,6 @@ def defilant(parent):
     return z
 
 
-def segments(parent, noms, actif, commande, hauteur=32):
-    """Choix parmi quelques options, toutes visibles. `commande` reçoit le numéro de l'option."""
-    marge = " " * (1 if C.bouton > 6 or C.nav == "invite" else 3)  # customtkinter ne laisse de l'air que si les coins sont ronds
-    noms = [marge + titre(n) + marge for n in noms]
-    s = ctk.CTkSegmentedButton(parent, values=noms, font=police(12), height=hauteur,
-                               corner_radius=C.bouton, border_width=3, text_color=C.TXT2, fg_color=C.BG,
-                               selected_color=C.BANDE if not C.filet else C.TRACK, unselected_color=C.BG,
-                               selected_hover_color=C.BANDE if not C.filet else C.TRACK, unselected_hover_color=C.TRACK,
-                               command=lambda n: commande(noms.index(n)))
-    s.set(noms[actif])
-    return s
-
-
-class Nav:
-    """Navigation verticale. Chaque thème marque l'élément actif à sa façon (C.nav)."""
-
-    def __init__(self, parent, elements, commande, taille=14, hauteur=38):
-        """`elements` : [(clé, nom, icône ou None)…]. Une icône est une fonction (couleur, taille) -> CTkImage."""
-        self.commande, self.taille, self.elements = commande, taille, {}
-        for cle, nom, icone in elements:
-            f = boite(parent)
-            f.pack(fill="x", pady=1)
-            f.columnconfigure(1, weight=1)
-            marque = ctk.CTkFrame(f, width=3, height=hauteur - 12, corner_radius=0, fg_color="transparent")
-            if C.nav in ("barre", "voyant"):
-                if C.nav == "voyant":
-                    marque.configure(width=8, height=8, corner_radius=4)
-                marque.grid(row=0, column=0, padx=(2, 4))
-            b = ctk.CTkButton(f, text="", height=hauteur, width=10, anchor="w", corner_radius=C.bouton,
-                              fg_color="transparent", hover_color=C.TRACK, command=lambda c=cle: commande(c))
-            b.grid(row=0, column=1, sticky="ew")
-            images = icone and C.nav != "invite" and (icone(C.MUTED), icone(self._couleur_actif()))
-            self.elements[cle] = (nom, b, marque, images)
-        self.actif = None
-
-    @staticmethod
-    def _couleur_actif():
-        return C.ON_ACC if C.nav == "bloc" else C.ACC_T
-
-    def montrer(self, actif):
-        self.actif = actif
-        for cle, (nom, b, marque, images) in self.elements.items():
-            on = cle == actif
-            fond = {"pilule": C.BANDE, "bloc": C.ACC}.get(C.nav, "transparent") if on else "transparent"
-            coul = self._couleur_actif() if on and C.nav in ("bloc", "invite", "barre") else (C.TXT if on else C.TXT2)
-            txt = titre(nom)
-            if C.nav == "invite":
-                txt = ("> " if on else "  ") + nom.lower() + ("_" if on else "")
-            genre = "titre" if C.capitales else "ui"
-            f = police(self.taille, on, genre)
-            if C.nav == "souligne":
-                f = ctk.CTkFont(f.cget("family"), f.cget("size"), "bold" if on else "normal", underline=on)
-            b.configure(text=txt, fg_color=fond, text_color=coul, font=f,
-                        hover_color=C.ACC_H if on and C.nav == "bloc" else C.TRACK)
-            if images:
-                b.configure(image=images[on], compound="left")
-            marque.configure(fg_color=(C.ACC if on else (C.TRACK if C.nav == "voyant" else "transparent"))
-                             if C.nav in ("barre", "voyant") else "transparent")
-
-
 class Groupe:
     """Carte de réglages : un titre, puis des lignes « libellé … contrôle »."""
 
@@ -238,10 +179,13 @@ def image_ctk(im, taille):
 
 
 class Toile(tk.Canvas):
-    """Canvas qui se redessine tout seul, une seule fois, quand sa taille change."""
+    """Canvas qui se redessine tout seul, une seule fois, quand sa taille change.
 
-    def __init__(self, parent, dessiner, hauteur, fond=None):
+    `entree` : durée (ms) de l'animation d'arrivée ; `cv.avance` va alors de 0 à 1 pour la fonction `dessiner`."""
+
+    def __init__(self, parent, dessiner, hauteur, fond=None, entree=0, delai=0):
         self.s = echelle_ui(parent)
+        self.avance, self._entree, self._delai = 0.0 if entree else 1.0, entree, delai
         super().__init__(parent, bg=fond or C.PANEL, highlightthickness=0, height=int(hauteur * self.s), width=10)
         self._dessiner, self._job, self._taille = dessiner, None, None
         self.bind("<Configure>", self._change)
@@ -252,7 +196,26 @@ class Toile(tk.Canvas):
             self._taille = (e.width, e.height)
             if self._job:
                 self.after_cancel(self._job)
-            self._job = self.after(15, self.redessiner)
+            self._job = self.after(15, self._premiere)
+
+    def _premiere(self):
+        if self._entree:
+            duree, self._entree = self._entree, 0
+
+            def pas(t):
+                self.avance = t
+                self.redessiner()
+
+            animation.animer(f"toile{id(self)}", duree, pas, delai=self._delai)
+            if self.avance < 1:
+                self.redessiner()
+        else:
+            self.redessiner()
+
+    def rejouer(self, duree):
+        """Rejoue l'animation d'arrivée (le contenu a changé)."""
+        self._entree = duree
+        self._premiere()
 
     def redessiner(self):
         self._job = None

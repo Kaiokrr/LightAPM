@@ -5,11 +5,12 @@ from noyau.chemins import CONFIG, ecrire_json, journaliser, lire_json
 
 DEFAUT = {
     # Apparence
-    "language": "en", "theme": "violet", "mode": "sombre", "scale": 100,
+    "language": "en", "theme": "violet", "mode": "sombre", "scale": 100, "animations": True,
     # Overlay
     "x": 30, "y": 30, "placed": False, "start_locked": True, "overlay_on_start": True,
     "overlay_when": "jeu",  # "jeu" : seulement quand un jeu est au premier plan ; "toujours"
-    "overlay_style": "chiffre",  # chiffre, pastille, detail
+    "overlay_style": "pastille",  # chiffre, pastille, anneau, courbe, detail
+    "overlay_anim": True,
     "overlay_theme": True,  # police et couleurs du thème ; sinon les réglages ci-dessous
     "size": 22, "font": "Consolas", "bold": True, "color": "#c084fc",
     "outline_on": True, "outline_color": "#000000", "opacity": 0.85, "suffix": "",
@@ -30,7 +31,7 @@ DEFAUT = {
 BORNES = {"size": (8, 120), "window": (5, 180), "refresh": (20, 500), "opacity": (0.1, 1.0), "afk_delay": (3, 60),
           "session_gap": (1, 30), "min_session": (30, 600), "popup_secs": (3, 60), "scale": (80, 150)}
 CHOIX = {"language": ("en", "fr"), "mode": ("sombre", "clair", "windows"), "overlay_when": ("jeu", "toujours"),
-         "overlay_style": ("chiffre", "pastille", "detail"), "screens": ("principal", "tous")}
+         "overlay_style": ("chiffre", "pastille", "anneau", "courbe", "detail"), "screens": ("principal", "tous")}
 
 # Conservés par « Tout réinitialiser »
 A_GARDER = ("x", "y", "placed", "language", "theme", "mode", "setup_done", "win_geom", "last_version",
@@ -59,6 +60,8 @@ class Config(dict):
         if "overlay_theme" not in lu:  # config 1.x : on ne touche pas à un overlay personnalisé
             perso = lu.get("color", DEFAUT["color"]) != DEFAUT["color"] or lu.get("font", "Consolas") != "Consolas"
             self["overlay_theme"] = not perso
+            if perso and "overlay_style" not in lu:
+                self["overlay_style"] = "chiffre"
 
     def enregistrer(self):
         try:
