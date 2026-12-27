@@ -1,0 +1,7 @@
+# Fins de ligne identiques partout : les empreintes de version.json en dépendent
+* text=auto eol=lf
+*.bat text eol=crlf
+*.exe binary
+*.ico binary
+*.png binary
+*.ttf binary
