@@ -22,6 +22,14 @@
 
 <br>
 
+<div align="center">
+
+<img src="docs/animation.fr.webp" alt="Les sept thèmes animés, avec leur overlay par-dessus un décor de jeu" width="720">
+
+</div>
+
+<br>
+
 <table>
   <tr>
     <td align="center" width="33%"><img src="docs/live.fr.png" alt="En direct : ton APM, ta courbe, ta partie"><br><sub><b>En direct</b> · ton APM, ta courbe, ta partie</sub></td>
@@ -36,7 +44,7 @@
 | --- | --- |
 | **Seulement tes jeux** | Steam, Epic, Riot, Xbox, GOG, Ubisoft, EA, émulateurs : le jeu ouvert est reconnu tout seul. Navigateurs, Discord, captures d'écran et lanceurs sont ignorés, même en plein écran. |
 | **Overlay dessiné pour ton thème** | Cinq formats : chiffre, pastille, anneau, tracé, tableau. Place-le où tu veux sur l'écran : verrouillé, les clics le traversent. Il se cache sur le bureau et revient en jeu. |
-| **Vivant, jamais gênant** | Décors, aiguille, graphiques et pages s'animent. Tout s'arrête quand tu joues, et tout peut se couper. |
+| **Vivant, jamais gênant** | Décors, aiguille, graphiques et pages s'animent. Les décors s'arrêtent quand tu joues, et tout peut se couper. |
 | **Stats par jeu** | Moyenne, peak et low de chaque partie, ta progression au fil des parties, et chaque partie minute par minute. |
 | **7 thèmes** | Pas juste une couleur : police, formes, graphiques et décor changent. En sombre ou en clair, sans redémarrer. |
 | **Pause AFK** | Tu lâches le clavier ? L'APM se fige. Tu reprends ? Il repart exactement où il en était. |
@@ -87,6 +95,13 @@ inconnu reste en plein écran, lightAPM te pose la question une seule fois. Un o
 
 Nébuleuse, Givre, Arcade, Terminal, Cockpit, Sakura et Encre, chacun en sombre et en clair, dans **Réglages › Apparence**.
 Dans Cockpit, l'aiguille suit vraiment ton APM.
+
+## L'overlay
+
+<img src="docs/formats.fr.png" alt="Les cinq formats d'overlay dans chacun des sept thèmes">
+
+Choisis le format, la taille et l'opacité dans **Réglages › Overlay**, avec un aperçu dans un décor de jeu. Sur la pastille et
+l'anneau, la jauge est pleine quand tu atteins ta meilleure minute sur ce jeu. Quand tu la bats, l'overlay s'illumine.
 
 ## Raccourcis
 

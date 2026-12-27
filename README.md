@@ -22,6 +22,14 @@
 
 <br>
 
+<div align="center">
+
+<img src="docs/animation.en.webp" alt="The seven animated themes, with their overlay on top of a game scene" width="720">
+
+</div>
+
+<br>
+
 <table>
   <tr>
     <td align="center" width="33%"><img src="docs/live.en.png" alt="Live: your APM, your curve, your session"><br><sub><b>Live</b> · your APM, your curve, your session</sub></td>
@@ -36,7 +44,7 @@
 | --- | --- |
 | **Only your games** | Steam, Epic, Riot, Xbox, GOG, Ubisoft, EA, emulators: the game you're playing is recognized on its own. Browsers, Discord, screenshot tools and launchers are ignored, even in full screen. |
 | **Overlay drawn for your theme** | Five formats: number, badge, ring, graph, board. Put it anywhere on your screen: once locked, clicks go right through it. It hides on the desktop and comes back in game. |
-| **Alive, never in the way** | Artwork, needle, graphs and pages move. Everything stops while you play, and it can all be turned off. |
+| **Alive, never in the way** | Artwork, needle, graphs and pages move. The artwork stops while you play, and it can all be turned off. |
 | **Per-game stats** | Average, peak and low of every session, your progress over time, and each session minute by minute. |
 | **7 themes** | Not just a color: font, shapes, charts and artwork all change. Dark or light, with no restart. |
 | **AFK pause** | Step away from the keyboard and your APM freezes. Come back and it picks up exactly where it left off. |
@@ -87,6 +95,13 @@ program stays in full screen, lightAPM asks you once. Something missing? Add you
 
 Nebula, Frost, Arcade, Terminal, Cockpit, Sakura and Ink, each in dark and light, in **Settings › Appearance**.
 In Cockpit, the needle really follows your APM.
+
+## The overlay
+
+<img src="docs/formats.en.png" alt="The five overlay formats in each of the seven themes">
+
+Pick the format, size and opacity in **Settings › Overlay**, with a preview in a game scene. On the badge and the ring, the gauge
+is full when you reach your best minute on this game. When you beat it, the overlay lights up.
 
 ## Hotkeys
 
