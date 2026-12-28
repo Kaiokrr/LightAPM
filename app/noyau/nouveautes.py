@@ -1,6 +1,18 @@
 """Ce que l'écran « Quoi de neuf » affiche. La version la plus récente en premier."""
 
 NOUVEAUTES = {
+    "2.3.0": {
+        "en": ["Every click shows right away: pages, settings, themes. The whole window is now drawn in one go",
+               "The logo wears your theme: in the window, in the taskbar and next to the clock",
+               "Smooth scrolling, sliders and resizing, up to 60 frames per second",
+               "The overlay always matches your theme, in dark and in light",
+               "Your mouse never waits for lightAPM any more, even a 1000\u00a0Hz gaming mouse"],
+        "fr": ["Chaque clic s'affiche tout de suite : pages, réglages, thèmes. La fenêtre est maintenant dessinée d'un seul bloc",
+               "Le logo s'habille comme ton thème : dans la fenêtre, la barre des tâches et à côté de l'horloge",
+               "Défilement, curseurs et redimensionnement fluides, jusqu'à 60 images par seconde",
+               "L'overlay est toujours assorti à ton thème, en sombre comme en clair",
+               "Ta souris n'attend plus jamais lightAPM, même une souris gaming à 1000\u00a0Hz"],
+    },
     "2.1.0": {
         "en": ["Redrawn overlay: 5 formats (number, badge, ring, graph, board), each made of its theme's own material",
                "Its gauge is full when you reach your best minute on this game, and it lights up when you beat it",

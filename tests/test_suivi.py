@@ -7,6 +7,7 @@ import unittest
 from detection.windows import Fenetre
 from noyau.apm import Compteur
 from noyau.config import DEFAUT, Config
+from noyau.chemins import attendre_ecritures, ecrire_json, lire_json
 from noyau.stats import DOUTE, IGNORE, JEU, Stats
 from noyau.suivi import Suivi
 
@@ -152,18 +153,40 @@ class TestFichiers(unittest.TestCase):
         s = Stats(self.chemin)
         s.inscrire("cs2.exe", "", "CS2", JEU)["sessions"].append(dict(self.SESSION, min=[]))
         s.enregistrer()
+        attendre_ecritures()
         s.enregistrer()  # crée la copie de secours
+        attendre_ecritures()
         with open(self.chemin, "w") as f:
             f.write('{"apps": {"cs2.e')
         self.assertEqual(len(Stats(self.chemin).jeux()), 1)
         self.assertTrue([n for n in os.listdir(os.path.dirname(self.chemin)) if ".abime-" in n])
 
-    def test_config_personnalisee_conservee(self):
+    def _config(self, **lu):
         chemin = self.chemin.replace("stats", "config")
         with open(chemin, "w") as f:
-            json.dump({"color": "#ffffff", "theme": "glace", "inconnu": 1}, f)
-        c = Config(chemin)
-        self.assertEqual((c["color"], c["overlay_theme"], "inconnu" in c), ("#ffffff", False, False))
+            json.dump(lu, f)
+        return Config(chemin)
+
+    def test_config_gardee(self):
+        c = self._config(color="#ffffff", theme="glace", inconnu=1)
+        self.assertEqual((c["color"], c["theme"], "inconnu" in c), ("#ffffff", "glace", False))
+
+    def test_overlay_suit_le_theme(self):
+        """Un overlay resté aux couleurs de la 1.x reprend celles du thème, une seule fois."""
+        for lu in ({"color": "#ffffff"}, {"overlay_theme": False, "overlay_style": "chiffre"}):
+            c = self._config(**lu)
+            self.assertEqual((c["overlay_theme"], c["overlay_style"]), (True, "pastille"))
+        c = self._config(overlay_theme=True, overlay_style="anneau")
+        self.assertEqual(c["overlay_style"], "anneau")
+        c = self._config(overlay_theme=False, overlay_style="chiffre", overlay_suit=True)  # choisi depuis : on respecte
+        self.assertEqual((c["overlay_theme"], c["overlay_style"]), (False, "chiffre"))
+
+    def test_ecritures_en_arriere_plan(self):
+        """La dernière version demandée gagne, et relire attend la fin de l'écriture."""
+        for i in range(50):
+            ecrire_json(self.chemin, {"n": i})
+        self.assertEqual(lire_json(self.chemin), {"n": 49})
+        self.assertFalse(os.path.exists(self.chemin + ".tmp"))
 
 
 if __name__ == "__main__":

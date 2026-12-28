@@ -10,7 +10,7 @@ import time
 import uuid
 
 from noyau import APP_ID, NOM
-from noyau.chemins import APP, APPEL, ENTREE, ICO, LANCEUR, WIN, journaliser
+from noyau.chemins import APP, APPEL, ENTREE, LANCEUR, WIN, journaliser
 
 CLE_RUN = r"Software\Microsoft\Windows\CurrentVersion\Run"
 AU_DEMARRAGE = "--autostart" in sys.argv  # lancé par Windows
@@ -124,6 +124,31 @@ def geometrie_valide(geom):
 
 
 # ---------- Fenêtre ----------
+def declarer_zoom():
+    """À appeler avant d'ouvrir la moindre fenêtre : on dessine à la vraie résolution de chaque écran, sans flou."""
+    if WIN:
+        try:
+            ctypes.windll.shcore.SetProcessDpiAwareness(2)  # par écran
+        except (AttributeError, OSError):
+            pass
+
+
+def zoom(fenetre):
+    """Zoom de Windows sur l'écran où se trouve la fenêtre (1.25 pour 125 %)."""
+    if not WIN:
+        return 1.0
+    try:
+        u = ctypes.WinDLL("user32")
+        u.MonitorFromWindow.restype, u.MonitorFromWindow.argtypes = ctypes.c_void_p, [ctypes.c_void_p, ctypes.c_uint]
+        x, y = ctypes.c_uint(), ctypes.c_uint()
+        ecran = u.MonitorFromWindow(poignee(fenetre), 2)  # le plus proche
+        if ctypes.WinDLL("shcore").GetDpiForMonitor(ctypes.c_void_p(ecran), 0, ctypes.byref(x), ctypes.byref(y)) == 0 and x.value:
+            return x.value / 96
+    except (AttributeError, OSError):
+        pass
+    return fenetre.winfo_fpixels("1i") / 96
+
+
 def poignee(fenetre):
     """HWND de la fenêtre Windows qui entoure une fenêtre Tk."""
     u = ctypes.WinDLL("user32")
@@ -140,11 +165,15 @@ def declarer_app():
             pass
 
 
-def colorer_titre(fenetre, fond, texte):
-    """Barre de titre à la couleur du thème (Windows 11 ; sans effet avant)."""
+def colorer_titre(fenetre, fond, texte, sombre):
+    """Barre de titre à la couleur du thème (Windows 11), ou au moins claire ou sombre (Windows 10)."""
     if not WIN:
         return
     try:
+        oui = ctypes.c_int(int(sombre))
+        for attribut in (20, 19):  # DWMWA_USE_IMMERSIVE_DARK_MODE, et son numéro dans les premiers Windows 10
+            if ctypes.windll.dwmapi.DwmSetWindowAttribute(ctypes.c_void_p(poignee(fenetre)), attribut, ctypes.byref(oui), 4) == 0:
+                break
         for attribut, h in ((35, fond), (36, texte)):  # DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR
             bgr = ctypes.c_int(int(h[5:7] + h[3:5] + h[1:3], 16))
             ctypes.windll.dwmapi.DwmSetWindowAttribute(ctypes.c_void_p(poignee(fenetre)), attribut,
@@ -153,7 +182,10 @@ def colorer_titre(fenetre, fond, texte):
         pass
 
 
-def poser_icone(fenetre):
+_icones = {}  # images chargées pour la fenêtre : (grande, petite)
+
+
+def poser_icone(fenetre, ico):
     """Icône de la fenêtre et de la barre des tâches (Tk seul ne suffit pas toujours, d'où WM_SETICON)."""
     if not WIN:
         return
@@ -166,10 +198,13 @@ def poser_icone(fenetre):
         hwnd = poignee(fenetre)
         for mesure, grande in ((11, 1), (49, 0)):  # SM_CXICON, SM_CXSMICON
             n = u.GetSystemMetrics(mesure)
-            image = u.LoadImageW(None, ICO, 1, n, n, 0x10)  # IMAGE_ICON, LR_LOADFROMFILE
+            image = u.LoadImageW(None, ico, 1, n, n, 0x10)  # IMAGE_ICON, LR_LOADFROMFILE
             if image:
                 u.SendMessageW(hwnd, 0x80, grande, image)  # WM_SETICON
-        _identite(hwnd)
+                ancienne, _icones[grande] = _icones.get(grande), image
+                if ancienne:
+                    u.DestroyIcon(ctypes.c_void_p(ancienne))
+        _identite(hwnd, ico)
     except Exception:
         journaliser()
 
@@ -193,7 +228,7 @@ class _VALEUR(ctypes.Structure):
                 ("p", ctypes.c_void_p), ("p2", ctypes.c_void_p)]
 
 
-def _identite(hwnd):
+def _identite(hwnd, ico):
     """Identité propre dans la barre des tâches : bon logo même avec le Python du Store, et l'app épinglée
     relance bien lightAPM."""
     try:
@@ -212,7 +247,7 @@ def _identite(hwnd):
     textes = []
     try:
         # 2 commande de relance, 4 nom affiché, 3 icône, puis 5 identifiant de l'app
-        for pid, val in ((2, commande()), (4, NOM), (3, ICO + ",0"), (5, APP_ID)):
+        for pid, val in ((2, commande()), (4, NOM), (3, ico + ",0"), (5, APP_ID)):
             b = ctypes.create_unicode_buffer(val)
             textes.append(b)
             fixer(magasin, ctypes.byref(_CLE(_GUID.de("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"), pid)),

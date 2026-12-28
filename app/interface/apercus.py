@@ -1,17 +1,17 @@
 """Aperçus cliquables des réglages : thèmes, formats d'overlay, et la petite scène de jeu derrière."""
 import os
 import random
-from functools import lru_cache
 
-from PIL import Image, ImageDraw, ImageFilter, ImageFont, ImageTk
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
 
-from interface import animation, decors, overlay_rendu, themes
+from interface import decors, overlay_rendu, themes
+from interface.elements import Dessin, pol, px
 from interface.themes import C, melange
-from interface.widgets import Toile, cliquable
 from noyau.chemins import POLICES
 from noyau.config import cfg
 from noyau.langue import T
 
+HAUTEUR_THEME = 86
 COURBE = (168, 176, 171, 188, 203, 197, 214, 226, 219, 238, 251, 244, 232, 246, 259, 241, 228, 236, 222, 209, 217, 214)
 
 
@@ -22,58 +22,43 @@ def police_image(nom, taille):
         return ImageFont.load_default()
 
 
-def _au_survol(cv, redessiner):
-    """`cv.survol` va de 0 à 1 quand la souris entre."""
-    cv.survol = 0.0
-
-    def vers(but):
-        a = cv.survol
-
-        def pas(t):
-            cv.survol = a + (but - a) * t
-            redessiner()
-        animation.animer(f"survol{id(cv)}", 160, pas)
-    cv.bind("<Enter>", lambda e: vers(1.0), add="+")
-    cv.bind("<Leave>", lambda e: vers(0.0), add="+")
-
-
 # ---------- Thèmes ----------
-def poser_vignette(v, i):
-    """Le premier thème sur toute la largeur, les autres deux par deux."""
-    if i == 0:
-        v.grid(row=0, column=0, columnspan=2, sticky="ew", pady=5)
-    else:
-        v.grid(row=(i + 1) // 2, column=(i + 1) % 2, sticky="ew", pady=5, padx=(0, 5) if i % 2 else (5, 0))
+@decors.illustration
+def image_theme(w, h, cle, clair, nom, s):
+    """Le décor d'un thème avec son nom dans sa propre police (`nom` dépend de la langue)."""
+    th = themes.construire(cle, "clair" if clair else "sombre")
+    im = decors.dessiner(th, w, h, .62 * s)
+    d = ImageDraw.Draw(im)
+    d.text((15 * s, 15 * s), th.nom.upper() if th.capitales else th.nom, fill=th.TXT,
+           font=police_image(themes.THEMES[cle]["images"][0], 23 * s * min(1.3, th.kt)))
+    d.text((15 * s, 52 * s), th.desc, fill=th.TXT2, font=police_image("Barlow-Regular", 14 * s))
+    return im
 
 
-def vignette_theme(parent, cle, choisir):
-    """Aperçu fidèle d'un thème : son décor, ses couleurs, son nom dans sa propre police."""
-    th = themes.construire(cle, cfg["mode"])
-    choisi, fond = cle == cfg["theme"], C.PANEL if cfg["setup_done"] else C.BG
-    base = {}
+def tailles_vignettes(w):
+    """Le premier thème sur toute la largeur, les autres deux par deux : [(clé, x, y, largeur)…] et la hauteur totale."""
+    e, h, l = px(10), px(HAUTEUR_THEME), (w - px(10)) // 2
+    return [(cle, 0 if i % 2 or not i else w - l, (i + 1) // 2 * (h + e), w if i == 0 else l) for i, cle in enumerate(themes.CLES)], 4 * h + 3 * e
 
-    def dessiner(cv, w, h, s):
-        if base.get("taille") != (w, h):
-            im = decors.dessiner(th, w, h, .62 * s)
-            d = ImageDraw.Draw(im)
-            d.text((15 * s, 15 * s), th.nom.upper() if th.capitales else th.nom, fill=th.TXT,
-                   font=police_image(themes.THEMES[cle]["images"][0], 23 * s * min(1.3, th.kt)))
-            d.text((15 * s, 52 * s), th.desc, fill=th.TXT2, font=police_image("Barlow-Regular", 14 * s))
-            base.update(taille=(w, h), image=im)
-        bord = C.ACC if choisi else melange(th.BORDER, th.ACC, getattr(cv, "survol", 0))
-        im = decors.arrondir(base["image"], int(max(th.rayon, 2) * s), fond, bord,
-                             round((3 if choisi else 1 + getattr(cv, "survol", 0)) * s))
-        cv.image = ImageTk.PhotoImage(im)  # garder une référence, sinon Tk l'efface
-        cv.create_image(0, 0, anchor="nw", image=cv.image)
 
-    cv = Toile(parent, dessiner, 86, fond)
-    _au_survol(cv, cv.redessiner)
-    cliquable(cv, lambda: choisir(cle) if cle != cfg["theme"] else None)
-    return cv
+def vignettes_themes(w, fond, choisir):
+    """Tous les thèmes, en vrai : décor, couleurs, police."""
+    return [(vignette_theme(l, cle, fond, choisir), x, y) for cle, x, y, l in tailles_vignettes(w)[0]]
+
+
+def vignette_theme(w, cle, fond, choisir):
+    th, choisi = themes.construire(cle, cfg["mode"]), cle == cfg["theme"]
+
+    def peindre(p, w, h, s):
+        bord = C.ACC if choisi else melange(th.BORDER, th.ACC, p.survol)
+        return decors.arrondir(image_theme(w, h, cle, th.clair, th.nom, s), int(max(th.rayon, 2) * s), fond, bord,
+                               round((3 if choisi else 1 + p.survol) * s))
+
+    return Dessin(w, px(HAUTEUR_THEME), peindre, fond, 1, lambda: choisir(cle) if cle != cfg["theme"] else None)
 
 
 # ---------- Une scène de jeu, inventée ----------
-@lru_cache(maxsize=8)
+@decors.illustration
 def scene(w, h, nuit):
     """Un couloir vu à la première personne : de quoi juger l'overlay sur du clair comme sur du sombre."""
     ciel, sol, mur, lumiere = (("#1a2238", "#11151f", "#2a3350", "#6d7fb8") if nuit else ("#cfe3ee", "#b89a6b", "#e4d3b0", "#ffffff"))
@@ -121,22 +106,19 @@ NOMS = {"chiffre": lambda: T("Number", "Chiffre"), "pastille": lambda: T("Badge"
         "courbe": lambda: T("Trace", "Tracé"), "detail": lambda: T("Panel", "Tableau")}
 
 
-def vignette_format(parent, format_, style, choisir):
-    """Un format d'overlay, dessiné pour de vrai dans la scène de jeu."""
-    def dessiner(cv, w, h, s):
-        choisi = format_ == cfg["overlay_style"]
-        haut = h - round(24 * s)
-        im = scene(w, haut, format_ in ("pastille", "courbe")).copy()
-        st = style(format_, round({"anneau": 21, "detail": 21}.get(format_, 25) * s))
-        poser(im, overlay_rendu.dessiner(etat_exemple(), st), w / 2, haut / 2)
-        bord = C.ACC if choisi else melange(C.BORDER, C.ACC, getattr(cv, "survol", 0))
-        im = decors.arrondir(im, int(min(C.rayon, 12) * s), C.PANEL, bord, round((3 if choisi else 1) * s))
-        cv.image = ImageTk.PhotoImage(im)
-        cv.create_image(0, 0, anchor="nw", image=cv.image)
-        f = themes.police_canvas(12, "ui", s, choisi)
-        cv.create_text(w / 2, h - 10 * s, text=NOMS[format_](), font=f, fill=C.ACC_T if choisi else C.TXT2)
+@decors.illustration
+def _image_format(w, h, format_, st):
+    return poser(scene(w, h, format_ in ("pastille", "courbe")).copy(), overlay_rendu.dessiner(etat_exemple(), st), w / 2, h / 2)
 
-    cv = Toile(parent, dessiner, 112)
-    _au_survol(cv, cv.redessiner)
-    cliquable(cv, lambda: choisir(format_))
-    return cv
+
+def vignette_format(w, format_, style, choisir):
+    """Un format d'overlay, dessiné pour de vrai dans la scène de jeu."""
+    def peindre(p, w, h, s):
+        choisi = format_ == cfg["overlay_style"]
+        st = style(format_, round({"anneau": 21, "detail": 21}.get(format_, 25) * s))
+        bord = C.ACC if choisi else melange(C.BORDER, C.ACC, p.survol)
+        p.im.paste(decors.arrondir(_image_format(w, h - round(24 * s), format_, st), int(min(C.rayon, 12) * s), C.PANEL, bord,
+                                   round((3 if choisi else 1) * s)), (0, 0))
+        p.create_text(w / 2, h - 10 * s, text=NOMS[format_](), font=pol(12, "ui", choisi), fill=C.ACC_T if choisi else C.TXT2)
+
+    return Dessin(w, px(112), peindre, C.PANEL, 1, lambda: choisir(format_))

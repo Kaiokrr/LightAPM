@@ -6,6 +6,7 @@ passe à travers ; elle ne prend jamais le focus et n'apparaît pas dans Alt+Tab
 """
 import ctypes
 import ctypes.wintypes as wt
+import time
 import tkinter as tk
 
 from PIL import Image, ImageChops, ImageTk
@@ -72,10 +73,14 @@ class Calque:
         inst = k.GetModuleHandleW(None)
         c = _WNDCLASS(0, ctypes.cast(self._proc, ctypes.c_void_p), 0, 0, inst, None, u.LoadCursorW(None, 32646), None, None, CLASSE)
         u.RegisterClassW(ctypes.byref(c))
-        # LAYERED, TRANSPARENT, TOPMOST, TOOLWINDOW, NOACTIVATE ; WS_POPUP
-        self.hwnd = u.CreateWindowExW(0x80000 | 0x20 | 0x8 | 0x80 | 0x8000000, CLASSE, "lightAPM overlay", 0x80000000,
-                                      0, 0, 1, 1, None, None, inst, None)
-        if not self.hwnd:
+        for _ in range(5):  # juste après l'ouverture de session, Windows peut refuser un instant
+            # LAYERED, TRANSPARENT, TOPMOST, TOOLWINDOW, NOACTIVATE ; WS_POPUP
+            self.hwnd = u.CreateWindowExW(0x80000 | 0x20 | 0x8 | 0x80 | 0x8000000, CLASSE, "lightAPM overlay", 0x80000000,
+                                          0, 0, 1, 1, None, None, inst, None)
+            if self.hwnd:
+                break
+            time.sleep(.1)
+        else:
             raise ctypes.WinError(ctypes.get_last_error())
         self._dc = g.CreateCompatibleDC(None)
 

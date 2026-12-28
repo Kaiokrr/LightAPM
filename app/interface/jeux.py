@@ -1,10 +1,16 @@
 """Page « Mes jeux » : comparaison entre les jeux, puis le détail de chacun."""
+from datetime import date
+
+from PIL import Image
+
 from detection.windows import Fenetre
 from interface import dessin
-from interface.commandes import Segments
 from interface.dialogues import demander_texte
-from interface.themes import C, police_canvas, titre
-from interface.widgets import (Toile, boite, bouton, carte, cliquable, confirmer, defilant, texte, titre_bloc, titre_page)
+from interface.elements import (Bloc, Bouton, Dessin, Element, Flux, Groupe, Segments, Texte, confirmer, ligne_carte, pol, px,
+                                rang_chiffres)
+from interface.page import Page
+from interface.surface import couper, largeur_texte, ligne_de_base, tamponner
+from interface.themes import C, melange
 from noyau.langue import T, date_courte, date_heure, duree, il_y_a, nb_sessions
 from noyau.stats import JEU, agreger
 
@@ -19,166 +25,135 @@ RAISONS = {
 }
 
 
-class Jeux:
-    def __init__(self, parent, app, exe=None):
-        self.app, self.parent, self.exe = app, parent, exe
-        self.page, self._version, self.choisie = None, None, None
-        self.construire()
+class Jeux(Page):
+    def __init__(self, app):
+        super().__init__(app)
+        self.exe = self.choisie = None
 
-    def construire(self, sens=0):
-        """`sens` : d'où arrive la page (1 : de la droite, on entre dans un jeu ; -1 : on revient)."""
-        self.detruire()
-        self._version = self.app.suivi.version
-        self.page = boite(self.parent)
+    def composer(self, anime=False):
+        self._version, self._jour = self.app.suivi.version, date.today()  # « hier » et « aujourd'hui » changent à minuit
+        self.zone.vider()
+        f = Flux(self.zone, 0, px(24), self.largeur)
         if self.exe and self.exe in self.app.stats.apps and self.app.stats.apps[self.exe]["cat"] == JEU:
-            self._detail(self.exe)
+            self._detail(f, self.exe, anime)
         else:
             self.exe = None
-            self._liste()
-        if self.app.page is self:
-            self.app.presenter(self.page, dx=sens * 34)
+            self._liste(f, anime)
+        self.zone.finir(px(18))
 
-    def detruire(self):
-        if self.page:
-            self.page.destroy()
-
-    def direct(self, e):
-        pass
+    def revenir(self):
+        """La page revient à l'écran : à jour, et toujours sur la liste."""
+        if self.exe or self.app.suivi.version != self._version or self._jour != date.today():
+            self.exe, self.choisie = None, None
+            self.composer()
+        self.remonter()
 
     def seconde(self, e):
         if self.app.suivi.version != self._version:
             self.choisie = None
-            self.construire()
+            self.recomposer()
 
-    def ouvrir(self, exe):
-        self.exe, self.choisie = exe, None
-        self.construire(1 if exe else -1)
+    def ouvrir(self, exe, fondu=True):
+        def changer():
+            self.exe, self.choisie = exe, None
+            self.composer(anime=True)
+            self.remonter()
+        self.app.passer(changer) if fondu else changer()
 
     # --- Liste ---
-    def _liste(self):
+    def _liste(self, f, anime):
         jeux = self.app.stats.jeux(self.app.tri)
-        haut = boite(self.page)
-        haut.pack(fill="x", padx=(0, 24), pady=(0, 14))  # aligné sur les cartes, barre de défilement comprise
-        g = boite(haut)
-        g.pack(side="left")
         total = agreger([s for _, a in jeux for s in a["sessions"]])
-        titre_page(g, T("My games", "Mes jeux"),
-                   T(f"{len(jeux)} games, {duree(total['temps'])} played, {total['avg']} APM on average",
-                     f"{len(jeux)} jeux, {duree(total['temps'])} de jeu, {total['avg']} APM de moyenne") if jeux else "")
-        if len(jeux) > 1:
-            Segments(haut, (T("Recent", "Récents"), "APM", T("Time", "Temps"), "A-Z"), TRIS.index(self.app.tri),
-                     self._trier, fond=C.BG).pack(side="right", anchor="s")
-        zone = defilant(self.page)
-        zone.pack(fill="both", expand=True)
+        tri = Segments((T("Recent", "Récents"), "APM", T("Time", "Temps"), "A-Z"), TRIS.index(self.app.tri), self._trier, fond=C.BG)
+        f.titre_page(T("My games", "Mes jeux"),
+                     T(f"{len(jeux)} games, {duree(total['temps'])} played, {total['avg']} APM on average",
+                       f"{len(jeux)} jeux, {duree(total['temps'])} de jeu, {total['avg']} APM de moyenne") if jeux else "",
+                     tri if len(jeux) > 1 else None)
         if not jeux:
-            c = carte(zone)
-            c.pack(fill="x", padx=(0, 8))
-            texte(c, T("No game yet", "Pas encore de jeu"), 17, True, genre="titre").pack(anchor="w", padx=20, pady=(20, 2))
-            texte(c, T("Play for more than a minute and your game shows up here. If it isn't recognized, add it "
-                       "yourself: open the game, then pick it from the list.",
-                       "Joue plus d'une minute et ton jeu apparaît ici. S'il n'est pas reconnu, ajoute-le toi-même : "
-                       "ouvre le jeu, puis choisis-le dans la liste."), 13, couleur=C.MUTED, largeur=520).pack(
-                anchor="w", padx=20)
-            bouton(c, T("Add a game", "Ajouter un jeu"), lambda: self.app.reglages("detection"), "plein",
-                   largeur=160, hauteur=36).pack(anchor="w", padx=20, pady=(14, 20))
+            with Groupe(f):
+                f.bas(Texte(T("No game yet", "Pas encore de jeu"), 17, True, genre="titre"), 4, 2)
+                f.bas(Texte(T("Play for more than a minute and your game shows up here. If it isn't recognized, add it "
+                              "yourself: open the game, then pick it from the list.",
+                              "Joue plus d'une minute et ton jeu apparaît ici. S'il n'est pas reconnu, ajoute-le toi-même : "
+                              "ouvre le jeu, puis choisis-le dans la liste."), 13, couleur=C.MUTED, largeur=min(520, f.w / C.s)))
+                f.bas(Bouton(T("Add a game", "Ajouter un jeu"), lambda: self.app.reglages("detection"), "plein", 160, 36), 14, 20)
             return
         maxi = max(agreger(a["sessions"])["peak"] for _, a in jeux) or 1
         for i, (exe, a) in enumerate(jeux):
-            self._ligne(zone, exe, a, maxi, min(i, 8) * 55)
+            f.bas(self._ligne(f.w, exe, a, maxi, 560 if anime else 0, min(i, 8) * 55), 0, 8)
 
     def _trier(self, i):
         self.app.tri = TRIS[i]
-        self.construire()
+        self.scene.after(120, lambda: self.app.passer(self.recomposer))  # le choix glisse d'abord
 
-    def _ligne(self, zone, exe, a, maxi, delai):
+    def _ligne(self, w, exe, a, maxi, entree, delai):
         """Un jeu : nom, barre moyenne/peak à la même échelle que les autres, chiffres."""
         g = agreger(a["sessions"])
-        c = carte(zone)
-        c.pack(fill="x", padx=(0, 8), pady=(0, 8))
-        c.columnconfigure(1, weight=1)
-        m = 4 if C.filet else 18
-        t = boite(c)
-        t.grid(row=0, column=0, padx=(m, 12), pady=12, sticky="w")
-        texte(t, a["name"] if len(a["name"]) < 27 else a["name"][:25] + "…", 16, True, width=215).pack(anchor="w")
-        texte(t, f"{nb_sessions(g['n'])}, {duree(g['temps'])}, {il_y_a(a['sessions'][-1]['end'])}", 12,
-              couleur=C.MUTED).pack(anchor="w")
-        Toile(c, lambda cv, w, h, k: dessin.barre(
-            cv, 2, w - 6, h / 2, g["avg"] / maxi * cv.avance, g["peak"] / maxi * cv.avance, k), 28, entree=560, delai=delai).grid(
-            row=0, column=1, sticky="ew", padx=6)
-        for col, (val, lib, coul) in enumerate(((g["avg"], T("average", "moyenne"), C.TXT if C.filet else C.ACC_T),
-                                                (g["peak"], "peak", C.TXT)), start=2):
-            b = boite(c)
-            b.grid(row=0, column=col, padx=(10, m if col == 3 else 4))
-            texte(b, str(val), 21, True, coul, "chiffre", anchor="e", width=58).pack(anchor="e")
-            texte(b, lib, 11, couleur=C.MUTED, anchor="e").pack(anchor="e")
-        cliquable(c, lambda: self.ouvrir(exe), None if C.filet else c)
+        detail = f"{nb_sessions(g['n'])}, {duree(g['temps'])}, {il_y_a(a['sessions'][-1]['end'])}"
+
+        def dessiner(p, w, h, s):
+            m, f, petit = (4 if C.filet else 18) * s, pol(16, "ui", True), pol(12)
+            p.create_text(m, h * .36, text=couper(a["name"], f, 220 * s), font=f, fill=C.TXT, anchor="w")
+            p.create_text(m, h * .68, text=couper(detail, petit, 225 * s), font=petit, fill=C.MUTED, anchor="w")
+            for x, val, lib, coul in ((w - m - 70 * s, g["avg"], T("average", "moyenne"), C.TXT if C.filet else C.ACC_T), (w - m, g["peak"], "peak", C.TXT)):
+                p.create_text(x, h * .37, text=str(val), font=pol(21, "chiffre", True), fill=coul, anchor="e")
+                p.create_text(x, h * .71, text=lib, font=pol(11), fill=C.MUTED, anchor="e")
+            dessin.barre(p, m + 236 * s, w - m - 142 * s, h / 2, g["avg"] / maxi * p.avance, g["peak"] / maxi * p.avance, s)
+
+        return ligne_carte(w, 66, dessiner, lambda: self.ouvrir(exe), entree, delai)
 
     # --- Détail ---
-    def _detail(self, exe):
+    def _detail(self, f, exe, anime):
         a = self.app.stats.apps[exe]
         ss, g = a["sessions"], agreger(a["sessions"])
-        haut = boite(self.page)
-        haut.pack(fill="x", padx=(0, 24), pady=(0, 14))  # aligné sur les cartes, barre de défilement comprise
-        bouton(haut, "‹", lambda: self.ouvrir(None), largeur=38, hauteur=38).pack(side="left", padx=(0, 14))
-        t = boite(haut)
-        t.pack(side="left", fill="x", expand=True)
         verdict = self.app.suivi.detecteur.classer(Fenetre(exe, a["path"]))
         raison = RAISONS.get(verdict.raison, lambda d: "")(verdict.detail)
-        titre_page(t, a["name"], f"{nb_sessions(g['n'])}, {duree(g['temps'])}" + (f". {raison}" if raison else ""))
-        actions = boite(haut)
-        actions.pack(side="right", anchor="n")
-        bouton(actions, T("Rename", "Renommer"), lambda: self._renommer(exe), largeur=100).pack(side="left", padx=(0, 8))
-        bouton(actions, T("Not a game", "Pas un jeu"), lambda: self._ignorer(exe), largeur=110).pack(side="left")
-
-        zone = defilant(self.page)
-        zone.pack(fill="both", expand=True)
+        actions = Bloc.rang([Bouton(T("Rename", "Renommer"), lambda: self._renommer(exe), largeur=100, fond=C.BG),
+                             Bouton(T("Not a game", "Pas un jeu"), lambda: self._ignorer(exe), largeur=110, fond=C.BG)])
+        retour = f.poser(Bouton("", lambda: self.ouvrir(None), largeur=38, hauteur=38, icone=("retour", C.TXT, 16), fond=C.BG), 0, px(5))
+        decale = retour.w + px(14)
+        f.x, f.w = f.x + decale, f.w - decale
+        f.titre_page(a["name"], f"{nb_sessions(g['n'])}, {duree(g['temps'])}" + (f". {raison}" if raison else ""), actions)
+        f.x, f.w = f.x - decale, f.w + decale
         if not ss:
-            texte(zone, T("No finished session yet.", "Aucune partie terminée pour l'instant."), 13,
-                  couleur=C.MUTED).pack(anchor="w")
-            self._suppression(zone, exe)
+            f.bas(Texte(T("No finished session yet.", "Aucune partie terminée pour l'instant."), 13, couleur=C.MUTED))
+            self._suppression(f, exe)
             return
-        rang = boite(zone)
-        rang.pack(fill="x", padx=(0, 8), pady=(0, 14))
         tend = g["avg5"] - g["avg"]
-        for i, (val, lib, coul) in enumerate((
-                (g["avg"], T("average", "moyenne"), C.TXT if C.filet else C.ACC_T), (g["peak"], T("best peak", "meilleur peak"), C.TXT),
-                (g["low"] or "–", T("average low", "low moyen"), C.TXT),
-                (f"{'+' if tend >= 0 else '−'}{abs(tend)}", T("last 5 vs average", "5 dernières / moyenne"),
-                 C.ACC2 if tend >= 0 and not C.filet else C.TXT))):
-            rang.columnconfigure(i, weight=1, uniform="r")
-            b = boite(rang)
-            b.grid(row=0, column=i, sticky="w")
-            texte(b, str(val), 29, True, coul, "chiffre").pack(anchor="w")
-            texte(b, lib, 12, couleur=C.MUTED).pack(anchor="w")
+        chiffres = [(g["avg"], T("average", "moyenne"), C.TXT if C.filet else C.ACC_T), (g["peak"], T("best peak", "meilleur peak"), C.TXT),
+                    (g["low"] or "–", T("average low", "low moyen"), C.TXT),
+                    (f"{'+' if tend >= 0 else '−'}{abs(tend)}", T("last 5 vs average", "5 dernières / moyenne"),
+                     C.ACC2 if tend >= 0 and not C.filet else C.TXT)]
+        f.bas(rang_chiffres(f.w, lambda: chiffres, 29, 62), 0, 14)
+        with Groupe(f, apres=18):
+            c = self.choisie
+            f.titre_bloc(T("Minute by minute", "Minute par minute") if c else T("Session after session", "Partie après partie"),
+                         Texte(date_heure(c["start"]) if c else T("average, between low and peak", "moyenne, entre low et peak"), 12, couleur=C.MUTED), 4)
+            f.bas(Dessin(f.w, px(210), lambda cv, w, h, s: self._courbe(cv, w, h, s, ss), C.PANEL, 2, None, 700 if anime else 0), 0, 14)
+        f.titre_bloc(T("Sessions", "Parties"),
+                     Texte(T("Click one to see it minute by minute", "Clique sur une partie pour la voir minute par minute"), 12, couleur=C.MUTED)
+                     if any(s.get("min") for s in ss) else None, 4)
+        f.bas(Table(f.w, list(reversed(ss[-40:])), self.choisie, self._choisir))
+        self._suppression(f, exe)
 
-        c = carte(zone)
-        c.pack(fill="x", padx=(0, 8), pady=(0, 18))
-        m = 0 if C.filet else 18
-        ligne = boite(c)
-        ligne.pack(fill="x", padx=m, pady=(14, 0))
-        self.titre_courbe = titre_bloc(ligne, "")
-        self.titre_courbe.pack(side="left")
-        self.note = texte(ligne, "", 12, couleur=C.MUTED)
-        self.note.pack(side="right")
-        self.toile = Toile(c, lambda cv, w, h, s: self._courbe(cv, w, h, s, ss), 210, entree=700)
-        self.toile.pack(fill="x", padx=m, pady=(4, 14))
-        self._table(zone, ss)
-        self._suppression(zone, exe)
+    def _choisir(self, partie):
+        """Montre une partie minute par minute, ou revient à toutes."""
+        self.choisie = None if self.choisie is partie else partie
+        pos = self.zone.pos
+        self.composer(anime=True)
+        self.zone.pos = pos
+        self.zone.finir()
 
     def _courbe(self, cv, w, h, s, ss):
         """Évolution d'une partie à l'autre ; ou minute par minute si une partie est sélectionnée."""
         gauche, droite, haut, bas = 38 * s, w - 12 * s, 12 * s, h - 24 * s
-        f = police_canvas(11, "ui", s)
+        f = pol(11)
         if self.choisie and self.choisie.get("min"):
             vals, bande = self.choisie["min"], None
-            self.titre_courbe.configure(text=titre(T("Minute by minute", "Minute par minute")))
-            self.note.configure(text=date_heure(self.choisie["start"]))
             bouts = ("0", f"{len(vals)} min")
         else:
             ss = ss[-30:]
             vals, bande = [x["avg"] for x in ss], [(x["peak"], x["low"] or x["avg"]) for x in ss]
-            self.titre_courbe.configure(text=titre(T("Session after session", "Partie après partie")))
-            self.note.configure(text=T("average, between low and peak", "moyenne, entre low et peak"))
             bouts = (date_courte(ss[0]["start"]), date_courte(ss[-1]["start"]))
         bas_v = min(b for _, b in bande) if bande else min(vals)
         haut_v = max(p for p, _ in bande) if bande else max(vals)
@@ -192,47 +167,9 @@ class Jeux:
         if n > 1:
             cv.create_text(xs[-1], h - 8 * s, anchor="e", fill=C.DIM, font=f, text=bouts[1])
 
-    def _table(self, zone, ss):
-        entete = boite(zone)
-        entete.pack(fill="x", padx=(0, 8), pady=(0, 4))
-        titre_bloc(entete, T("Sessions", "Parties")).pack(side="left")
-        if any(s.get("min") for s in ss):
-            texte(entete, T("Click one to see it minute by minute", "Clique sur une partie pour la voir minute par minute"),
-                  12, couleur=C.MUTED).pack(side="right")
-        table = boite(zone)
-        table.pack(fill="x", padx=(0, 8))
-        colonnes = ((T("Date", "Date"), 1), (T("Length", "Durée"), 90), (T("Average", "Moyenne"), 80), ("Peak", 70), ("Low", 70))
-
-        def rangee(valeurs, fond, coul, gras=False, haut=30):
-            r = boite(table, fond, height=haut)
-            r.pack(fill="x")
-            r.columnconfigure(0, weight=1)
-            for j, (val, (_, larg)) in enumerate(zip(valeurs, colonnes)):
-                texte(r, str(val), 13 if fond != "transparent" or gras else 12, gras and j == 2,
-                      C.ACC_T if gras and j == 2 and not C.filet else coul, anchor="w" if j == 0 else "e",
-                      width=larg if j else 120, height=haut).grid(row=0, column=j, sticky="ew",
-                                                                 padx=(12 if j == 0 else 0, 14 if j == 4 else 0))
-            return r
-
-        rangee([n for n, _ in colonnes], "transparent", C.MUTED, haut=26)
-        self.rangees = []
-        for i, s in enumerate(reversed(ss[-40:])):
-            fond = C.PANEL if i % 2 == 0 and not C.filet else C.BG
-            r = rangee((date_heure(s["start"]), duree(s["duration"]), s["avg"], s["peak"], s["low"] or "–"), fond, C.TXT, True)
-            if s.get("min"):
-                cliquable(r, lambda s=s, r=r: self._choisir_partie(s, r))
-            self.rangees.append((r, fond))
-
-    def _choisir_partie(self, s, rangee):
-        self.choisie = None if self.choisie is s else s
-        for r, fond in self.rangees:
-            r.configure(fg_color=C.BANDE if r is rangee and self.choisie else fond)
-        self.toile.rejouer(450)
-
-    def _suppression(self, zone, exe):
-        b = bouton(zone, T("Delete this game's stats", "Supprimer les stats de ce jeu"), genre="danger", largeur=230)
-        b.pack(anchor="w", pady=(20, 6))
-        confirmer(b, lambda: self._supprimer(exe))
+    def _suppression(self, f, exe):
+        f.bas(confirmer(Bouton(T("Delete this game's stats", "Supprimer les stats de ce jeu"), None, "danger", 230, fond=C.BG),
+                        lambda: self._supprimer(exe)), 20, 6)
 
     # --- Actions ---
     def _renommer(self, exe):
@@ -240,15 +177,76 @@ class Jeux:
             self.app.stats.apps[exe]["name"] = nom[:40]
             self.app.suivi.enregistrer()
             self.app.suivi.version += 1
+            self.recomposer()
         demander_texte(self.app.root, T("Rename this game", "Renommer ce jeu"), self.app.stats.nom(exe), ok)
+
+    def _quitter_detail(self):
+        self.app.passer(lambda: (self.composer(), self.remonter()))
 
     def _ignorer(self, exe):
         nom = self.app.stats.nom(exe)
         self.exe = None
         self.app.suivi.choisir(exe, False)
+        self._quitter_detail()
         self.app.annoncer(T(f"{nom} is now ignored. Undo in Settings, Game detection.",
                             f"{nom} est maintenant ignoré. Annulable dans Réglages, Détection."))
 
     def _supprimer(self, exe):
         self.exe = None
         self.app.suivi.supprimer(exe)
+        self._quitter_detail()
+
+
+class Table(Element):
+    """Toutes les parties d'un jeu, en une seule image."""
+    HAUT, RANG = 28, 30
+
+    def __init__(self, w, parties, choisie, clic):
+        super().__init__(w, px(self.HAUT) + px(self.RANG) * len(parties))
+        self.parties, self.choisie, self.clic, self.sous, self.reactif = parties, choisie, clic, None, True
+        self.colonnes = ((T("Length", "Durée"), 300), (T("Average", "Moyenne"), 216), ("Peak", 122), ("Low", 14))  # distance au bord droit
+
+    def dessiner(self):
+        im, entete, f, haut, rang = Image.new("RGB", (self.w, self.h), C.BG), pol(12), pol(13), px(self.HAUT), px(self.RANG)
+        base = ligne_de_base(entete, haut / 2)
+        tamponner(im, px(12), base, "Date", entete, C.MUTED)
+        for nom, x in self.colonnes:
+            tamponner(im, self.w - x * C.s - largeur_texte(nom, entete), base, nom, entete, C.MUTED)
+        for i, p in enumerate(self.parties):
+            y = haut + i * rang
+            fond = C.PANEL if i % 2 == 0 and not C.filet else C.BG
+            if p is self.choisie:
+                fond = C.BANDE
+            elif i == self.sous:
+                fond = melange(fond, C.ACC, .10)
+            im.paste(fond, (0, y, self.w, y + rang))
+            tamponner(im, px(12), y + ligne_de_base(f, rang / 2), date_heure(p["start"]), f, C.TXT)
+            for (_, d), val in zip(self.colonnes, (duree(p["duration"]), p["avg"], p["peak"], p["low"] or "–")):
+                moyenne, t = d == 216, str(val)
+                g = pol(13, "ui", moyenne)
+                tamponner(im, self.w - d * C.s - largeur_texte(t, g), y + ligne_de_base(g, rang / 2), t, g, C.ACC_T if moyenne and not C.filet else C.TXT)
+        return im
+
+    def _ligne(self, y):
+        """La partie sous la souris, si on peut la détailler."""
+        i = int((y - px(self.HAUT)) // px(self.RANG))
+        return i if 0 <= i < len(self.parties) and self.parties[i].get("min") else None
+
+    def bouger(self, x, y):
+        i = self._ligne(y)
+        self.curseur = "hand2" if i is not None else ""
+        if i != self.sous:
+            self.sous = i
+            self.changer()
+
+    def entrer(self):
+        pass
+
+    def sortir(self):
+        self.sous = None
+        self.changer()
+
+    def appuyer(self, x, y):
+        i = self._ligne(y)
+        if i is not None:
+            self.clic(self.parties[i])

@@ -12,6 +12,7 @@ DEFAUT = {
     "overlay_style": "pastille",  # chiffre, pastille, anneau, courbe, detail
     "overlay_anim": True,
     "overlay_theme": True,  # police et couleurs du thème ; sinon les réglages ci-dessous
+    "overlay_suit": True,  # marque les configs déjà passées au « l'overlay suit le thème »
     "size": 22, "font": "Consolas", "bold": True, "color": "#c084fc",
     "outline_on": True, "outline_color": "#000000", "opacity": 0.85, "suffix": "",
     # Comptage
@@ -57,11 +58,9 @@ class Config(dict):
         for cle, val in lu.items():
             if cle in DEFAUT:
                 self[cle] = valider(cle, val)
-        if "overlay_theme" not in lu:  # config 1.x : on ne touche pas à un overlay personnalisé
-            perso = lu.get("color", DEFAUT["color"]) != DEFAUT["color"] or lu.get("font", "Consolas") != "Consolas"
-            self["overlay_theme"] = not perso
-            if perso and "overlay_style" not in lu:
-                self["overlay_style"] = "chiffre"
+        if "overlay_suit" not in lu:  # avant la 2.2, un overlay venu de la 1.x restait dans ses anciennes couleurs
+            if not lu.get("overlay_theme", False):
+                self["overlay_theme"], self["overlay_style"] = True, "pastille"
 
     def enregistrer(self):
         try:

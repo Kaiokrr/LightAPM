@@ -10,10 +10,10 @@ from noyau.chemins import POLICES
 from noyau.config import cfg
 
 
-def style(cle, format_, taille=30):
-    th = themes.construire(cle)
+def style(cle, format_, taille=30, mode="sombre"):
+    th = themes.construire(cle, mode)
     chiffre, petite = (os.path.join(POLICES, n + ".ttf") for n in themes.THEMES[cle]["images"])
-    return rendu.Style(th, format_, chiffre, petite, taille, taille, th.ACC_T, "#000000", cle, False)
+    return rendu.Style(th, format_, chiffre, petite, taille, taille, th.ACC_T, "#000000", cle + mode, False)
 
 
 def etat(nombre, **kw):
@@ -52,6 +52,17 @@ class TestRendu(unittest.TestCase):
                 with self.subTest(theme=cle, format=f):
                     self.assertLess(max(bords), 60)
 
+    def test_mode_clair(self):
+        """Avec un thème clair, l'overlay est clair aussi (sauf l'autocollant rouge d'Arcade), et ses chiffres se lisent."""
+        for cle in themes.CLES:
+            im = rendu.dessiner(etat(214, intensite=.5), style(cle, "pastille", 40, "clair"))
+            pleins = [p[:3] for p in zip(*[iter(im.tobytes())] * 4) if p[3] > 215]
+            lum = sorted((r * 299 + g * 587 + b * 114) / 1000 for r, g, b in pleins)
+            with self.subTest(theme=cle):
+                if cle != "braise":
+                    self.assertGreater(lum[len(lum) // 2], 170, "fond sombre")
+                self.assertGreater(lum[-20] - lum[20], 95, "chiffres illisibles")
+
     def test_cas_limites(self):
         for f in rendu.FORMATS:
             for e in (etat(0, courbe=(), moyenne=0, peak=0), etat(1240), etat(5, courbe=(3,)), etat(90, courbe=(4, 4, 4)),
@@ -78,7 +89,7 @@ class FausseHorloge:
         self.prevu.append((ms, f))
         return len(self.prevu)
 
-    def image(self):
+    def image(self):  # l'horloge vise 60 images par seconde : on saute l'attente
         ms, f = self.prevu.pop(0)
         f()
         return ms
@@ -150,6 +161,16 @@ class TestMoteur(unittest.TestCase):
         self.finir()
         self.assertLess(vus[0], .9)
         self.assertEqual(vus[-1], 1.0)
+
+    def test_une_seule_horloge(self):
+        """Une animation qui en lance d'autres ne multiplie pas les horloges (l'app ralentissait au fil des clics)."""
+        self.m.ambiance("decor", lambda dt: None)
+        for i in range(5):
+            self.m.animer(f"a{i}", 5, lambda t: None, fin=lambda i=i: self.m.animer(f"b{i}", 5, lambda t: None))
+        for _ in range(12):
+            self.assertEqual(len(self.h.prevu), 1)
+            self.h.image()
+            time.sleep(.003)
 
     def test_un_seul_appel_par_image(self):
         """L'overlay se dessine une fois par image, quel que soit le nombre d'animations en cours."""

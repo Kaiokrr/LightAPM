@@ -1,9 +1,7 @@
 """Petites icônes au trait, dessinées en grand puis réduites (nettes à toutes les échelles)."""
-from functools import partial
+from functools import lru_cache
 
 from PIL import Image, ImageDraw
-
-from interface.widgets import image_ctk
 
 K = 6  # suréchantillonnage
 
@@ -74,6 +72,17 @@ def _dessiner(cle, couleur, taille):
         ligne((12, 3), (12, 15))
         ligne((7, 10), (12, 15), (17, 10))
         ligne((4, 20.5), (20, 20.5))
+    elif cle.startswith("vers_"):  # flèches des coins de l'écran : vers_hg, vers_bc…
+        y, x = {"h": -1, "b": 1}[cle[5]], {"g": -1, "c": 0, "d": 1}[cle[6]]
+        q = 6.5 if x else 8
+        bout, dos = (12 + x * q, 12 + y * q), (12 - x * q, 12 - y * q)
+        ligne(dos, bout)
+        for aile in (((bout[0] - x * 8, bout[1]), (bout[0], bout[1] - y * 8)) if x else ((6.5, bout[1] - y * 5.5), (17.5, bout[1] - y * 5.5))):
+            ligne(aile, bout)
+    elif cle == "deplier":
+        ligne((5, 9), (12, 16), (19, 9))
+    elif cle == "retour":
+        ligne((15, 5), (8, 12), (15, 19))
     elif cle == "cadenas":
         cadre(4.5, 10.5, 19.5, 21, 2, True)
         d.arc(P((7.5, 3), (16.5, 15)), 180, 360, fill=couleur, width=w)
@@ -90,15 +99,8 @@ def _dessiner(cle, couleur, taille):
     return im.resize((taille * 2, taille * 2), Image.LANCZOS)
 
 
-def icone(cle, couleur, taille=18):
-    return image_ctk(_dessiner(cle, couleur, taille), (taille, taille))
-
-
+@lru_cache(maxsize=256)
 def image(cle, couleur, pixels):
-    """Image Pillow à la taille exacte, pour un Canvas."""
+    """Image Pillow à la taille exacte."""
     return _dessiner(cle, couleur, pixels).resize((pixels, pixels), Image.LANCZOS)
 
-
-def fabrique(cle):
-    """Icône dont la couleur et la taille seront choisies plus tard (navigation)."""
-    return partial(image, cle)

@@ -56,8 +56,10 @@ def _chercher_police(famille, gras):
 
 
 def style_actuel(cfg, pixels_par_point, format_=None, taille=None):
-    """Style résolu à partir des réglages. Toujours la version sombre du thème, plus lisible par-dessus un jeu."""
-    th = themes.construire(cfg["theme"])
+    """Style résolu à partir des réglages. Les formats sans fond gardent les teintes vives de la version sombre : ils se
+    lisent directement sur le jeu. Les autres suivent aussi le mode clair."""
+    format_ = format_ or cfg["overlay_style"]
+    th = themes.construire(cfg["theme"], "sombre" if format_ in ("chiffre", "courbe") else cfg["mode"])
     chiffre, petite = (os.path.join(POLICES, n + ".ttf") for n in themes.THEMES[th.cle]["images"])
     base = taille or max(8, round(cfg["size"] * pixels_par_point))
     corps, couleur, epaissir = round(base * th.kt / th.k if th.cle == "neon" else base), th.ACC_T, False
@@ -66,8 +68,8 @@ def style_actuel(cfg, pixels_par_point, format_=None, taille=None):
         chemin, epaissir = fichier_police(cfg["font"], cfg["bold"])
         if chemin:
             chiffre, corps = chemin, base
-    return rendu.Style(th, format_ or cfg["overlay_style"], chiffre, petite, corps, base, couleur,
-                       cfg["outline_color"] if cfg["outline_on"] else "", f"{th.cle}|{couleur}", epaissir)
+    return rendu.Style(th, format_, chiffre, petite, corps, base, couleur,
+                       cfg["outline_color"] if cfg["outline_on"] else "", f"{th.cle}|{th.clair}|{couleur}", epaissir)
 
 
 def en_chiffres(nombre):

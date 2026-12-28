@@ -7,7 +7,7 @@
 **Ton APM en direct par-dessus tes jeux, et tes stats par jeu, session après session.**
 
 ![Windows 10/11](https://img.shields.io/badge/Windows-10%20%7C%2011-a855f7?style=flat-square)
-![Version](https://img.shields.io/badge/version-2.1.0-a855f7?style=flat-square)
+![Version](https://img.shields.io/badge/version-2.3.0-a855f7?style=flat-square)
 ![Python](https://img.shields.io/badge/Python-3.9%2B-2a2140?style=flat-square)
 ![Gratuit](https://img.shields.io/badge/prix-gratuit-2a2140?style=flat-square)
 [![Licence MIT](https://img.shields.io/badge/licence-MIT-2a2140?style=flat-square)](LICENSE)
@@ -44,9 +44,9 @@
 | --- | --- |
 | **Seulement tes jeux** | Steam, Epic, Riot, Xbox, GOG, Ubisoft, EA, émulateurs : le jeu ouvert est reconnu tout seul. Navigateurs, Discord, captures d'écran et lanceurs sont ignorés, même en plein écran. |
 | **Overlay dessiné pour ton thème** | Cinq formats : chiffre, pastille, anneau, tracé, tableau. Place-le où tu veux sur l'écran : verrouillé, les clics le traversent. Il se cache sur le bureau et revient en jeu. |
-| **Vivant, jamais gênant** | Décors, aiguille, graphiques et pages s'animent. Les décors s'arrêtent quand tu joues, et tout peut se couper. |
+| **Vivant, jamais gênant** | 60 images par seconde, et chaque clic s'affiche tout de suite. Les décors s'arrêtent quand tu joues, et tout peut se couper. |
 | **Stats par jeu** | Moyenne, peak et low de chaque partie, ta progression au fil des parties, et chaque partie minute par minute. |
-| **7 thèmes** | Pas juste une couleur : police, formes, graphiques et décor changent. En sombre ou en clair, sans redémarrer. |
+| **7 thèmes** | Pas juste une couleur : police, formes, graphiques, décor et même le logo changent. En sombre ou en clair, sans redémarrer. |
 | **Pause AFK** | Tu lâches le clavier ? L'APM se fige. Tu reprends ? Il repart exactement où il en était. |
 | **Résumé de fin de partie** | Une petite carte avec ta moyenne, ton peak et ton low. |
 | **Tes données chez toi** | Tout reste sur ton PC. Export CSV en un clic. |
@@ -96,12 +96,17 @@ inconnu reste en plein écran, lightAPM te pose la question une seule fois. Un o
 Nébuleuse, Givre, Arcade, Terminal, Cockpit, Sakura et Encre, chacun en sombre et en clair, dans **Réglages › Apparence**.
 Dans Cockpit, l'aiguille suit vraiment ton APM.
 
+<img src="docs/logos.png" alt="Le logo dans chacun des sept thèmes" width="560">
+
+Le logo suit aussi, dans la fenêtre, la barre des tâches et à côté de l'horloge.
+
 ## L'overlay
 
 <img src="docs/formats.fr.png" alt="Les cinq formats d'overlay dans chacun des sept thèmes">
 
 Choisis le format, la taille et l'opacité dans **Réglages › Overlay**, avec un aperçu dans un décor de jeu. Sur la pastille et
 l'anneau, la jauge est pleine quand tu atteins ta meilleure minute sur ce jeu. Quand tu la bats, l'overlay s'illumine.
+Il suit ton thème, en sombre comme en clair ; tu peux aussi choisir sa couleur et sa police.
 
 ## Raccourcis
 
@@ -160,7 +165,7 @@ lightAPM.exe          lanceur : installe ce qu'il faut et démarre l'app
 app/lightapm.py       point d'entrée, et installation des mises à jour
 app/noyau/            réglages, comptage, sessions, statistiques
 app/detection/        fenêtre au premier plan, bibliothèques de jeux, classement jeu / pas jeu
-app/interface/        fenêtre, overlay, thèmes et décors
+app/interface/        fenêtre, overlay, thèmes et décors (scene.py : toute la fenêtre en une seule image)
 app/assets/           logo, icônes et polices (licence OFL)
 tests/                tests automatiques : python -m unittest
 outils/publier.py     prépare une nouvelle version

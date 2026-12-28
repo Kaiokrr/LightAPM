@@ -1,4 +1,8 @@
 """Barres et courbes, tracées à la façon du thème en cours (C.barres, C.courbe)."""
+from functools import lru_cache
+
+from PIL import Image, ImageDraw
+
 from interface.themes import C, police_canvas
 
 PAS_GRILLE = (5, 10, 20, 25, 50, 100, 200, 250, 500, 1000)
@@ -118,6 +122,24 @@ def courbe(cv, points, bas, s=1.0, bande=None, fond=None, dernier=True):
         forme(x - r, y - r, x + r, y + r, fill=C.ACC2 if C.filet else C.ACC_T, outline=fond or C.PANEL, width=2 * s)
 
 
+@lru_cache(maxsize=8)
+def _tete(s, cle, clair):
+    """Le point qui marque « maintenant » au bout de la courbe."""
+    k, r = 4, 4.5 * s
+    n = int(2 * r + 2 * s) + 2
+    im = Image.new("RGBA", (n * k, n * k), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    forme = d.ellipse if C.rayon else d.rectangle
+    for q, coul in ((r + s, C.PANEL), (r - s, C.ACC2 if C.filet else C.ACC_T)):
+        forme([(n / 2 - q) * k, (n / 2 - q) * k, (n / 2 + q) * k, (n / 2 + q) * k], fill=coul)
+    return im.resize((n, n), Image.LANCZOS)
+
+
+def tete(im, x, y, s):
+    t = _tete(s, C.cle, C.clair)
+    im.paste(t, (round(x - t.width / 2), round(y - t.height / 2)), t)
+
+
 def jusqu_a(points, part):
     """Le début d'une ligne, coupé à `part` (0 à 1) : sert à la tracer progressivement."""
     if part >= 1 or len(points) < 2:
@@ -130,7 +152,7 @@ def jusqu_a(points, part):
     return points[:i + 1] + [bout]
 
 
-def grille(cv, x0, x1, haut, bas, vmin, vmax, pas, s=1.0):
+def grille(cv, x0, x1, haut, bas, vmin, vmax, pas, s=1.0, textes=True):
     """Lignes horizontales et graduations. Renvoie la fonction valeur -> y."""
     def y(v):
         return bas - (v - vmin) / (vmax - vmin) * (bas - haut)
@@ -138,6 +160,8 @@ def grille(cv, x0, x1, haut, bas, vmin, vmax, pas, s=1.0):
     f = police_canvas(10, "ui", s)
     for v in range(vmin, vmax + 1, pas):
         pointille = {"dash": (2, 4)} if C.courbe in ("batons", "points") else {}
-        cv.create_line(x0, y(v), x1, y(v), fill=C.TRACK, **pointille)
-        cv.create_text(x0 - 8 * s, y(v), anchor="e", fill=C.DIM, font=f, text=str(v), tags="axe")
+        yy = round(y(v))
+        cv.create_line(x0, yy + .5, x1, yy + .5, fill=C.TRACK, **pointille)
+        if textes:
+            cv.create_text(x0 - 8 * s, yy, anchor="e", fill=C.DIM, font=f, text=str(v))
     return y

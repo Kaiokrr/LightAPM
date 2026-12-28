@@ -6,10 +6,36 @@ l'autre.
 """
 import math
 import random
+from functools import lru_cache
 
 from PIL import Image, ImageChops, ImageDraw
 
 from interface.themes import melange
+
+
+class illustration:
+    """Garde les images longues à dessiner : `f(w, h, *reste)`. Pendant qu'on étire la fenêtre (`presse`), la dernière
+    image connue est étirée avec elle ; la vraie est dessinée une fois la taille choisie."""
+    presse, toutes = False, []
+
+    def __init__(self, f):
+        illustration.toutes.append(self)
+        self.exacte, self.recentes = lru_cache(maxsize=24)(f), {}
+        self.__doc__ = f.__doc__
+
+    def oublier(self):
+        self.exacte.cache_clear()
+        self.recentes.clear()
+
+    def __call__(self, w, h, *reste):
+        ancienne = self.recentes.get(reste)
+        if illustration.presse and ancienne and ancienne.size != (w, h):
+            return ancienne.resize((w, h), Image.BILINEAR)
+        im = self.exacte(w, h, *reste)
+        if len(self.recentes) > 24:
+            self.recentes.clear()
+        self.recentes[reste] = im
+        return im
 
 
 def _lueur(im, cx, cy, rayon, couleur, force):
@@ -236,22 +262,41 @@ DECORS = {"violet": nebuleuse, "glace": cristal, "braise": arcade, "neon": ecran
           "sakura": petales, "mono": encre}
 
 
+@lru_cache(maxsize=32)
+def _masques(w, h, rayon, trait):
+    """(forme pleine, bordure seule) d'un rectangle arrondi, lissés."""
+    k, formes = 4, []
+    for t in (0, trait):
+        m = Image.new("L", (w * k, h * k), 0)
+        ImageDraw.Draw(m).rounded_rectangle((t * k, t * k, (w - t) * k - 1, (h - t) * k - 1), radius=max(0, rayon - t) * k, fill=255)
+        formes.append(m.reduce(k))
+    return formes[0], ImageChops.subtract(*formes) if trait else None
+
+
 def arrondir(im, rayon, fond, bord=None, trait=0):
-    """Coins arrondis (et bordure) dessinés dans l'image : Tk ne sait pas découper un Canvas."""
-    w, h = im.size
-    k = 4
-    masque = Image.new("L", (w * k, h * k), 0)
-    ImageDraw.Draw(masque).rounded_rectangle((0, 0, w * k - 1, h * k - 1), radius=rayon * k, fill=255)
-    masque = masque.resize((w, h), Image.LANCZOS)
-    out = Image.new("RGB", (w, h), fond)
+    """Coins arrondis (et bordure) dessinés dans l'image."""
+    masque, contour = _masques(*im.size, rayon, trait if bord else 0)
+    out = Image.new("RGB", im.size, fond)
     out.paste(im, (0, 0), masque)
-    if bord and trait:
-        interieur = Image.new("L", (w * k, h * k), 0)
-        ImageDraw.Draw(interieur).rounded_rectangle((trait * k, trait * k, (w - trait) * k - 1, (h - trait) * k - 1),
-                                                    radius=max(0, rayon - trait) * k, fill=255)
-        interieur = interieur.resize((w, h), Image.LANCZOS)
-        out.paste(Image.new("RGB", (w, h), bord), (0, 0), ImageChops.subtract(masque, interieur))
+    if contour:
+        out.paste(bord, (0, 0), contour)
     return out
+
+
+def cadre(w, h, rayon, fond, bord=None, trait=0):
+    """Bandes [(image, masque, position)…] à poser sur une image animée pour lui refaire ses coins et sa bordure."""
+    k = 4
+
+    def forme(marge, r):
+        m = Image.new("L", (w * k, h * k), 0)
+        ImageDraw.Draw(m).rounded_rectangle((marge * k, marge * k, (w - marge) * k - 1, (h - marge) * k - 1), radius=max(0, r) * k, fill=255)
+        return m.reduce(k)
+
+    dehors, dedans = forme(0, rayon), forme(trait if bord else 0, rayon - (trait if bord else 0))
+    im, masque = Image.composite(Image.new("RGB", (w, h), bord or fond), Image.new("RGB", (w, h), fond), dehors), ImageChops.invert(dedans)
+    r, e = max(rayon, trait, 1) + 1, max(trait, 1) + 1
+    zones = (0, 0, w, r), (0, h - r, w, h), (0, r, e, h - r), (w - e, r, w, h - r)  # tout le milieu reste intact
+    return [(im.crop(z), masque.crop(z), z[:2]) for z in zones]
 
 
 def dessiner(th, w, h, echelle=1.0):

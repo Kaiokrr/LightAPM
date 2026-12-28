@@ -7,8 +7,6 @@ fenêtre se reconstruit. Chaque thème existe en sombre et en clair.
 import os
 from types import SimpleNamespace
 
-import customtkinter as ctk
-
 from noyau.chemins import POLICES, WIN
 from noyau.langue import T
 
@@ -73,7 +71,7 @@ THEMES = {
 }
 CLES = tuple(THEMES)
 
-C = SimpleNamespace()
+C = SimpleNamespace(s=1.0)  # C.s : pixels par unité (zoom de Windows x taille de l'interface), fixé par la fenêtre
 _chargees = set()
 
 
@@ -112,8 +110,6 @@ def charger_polices(cle):
             if WIN:
                 import ctypes
                 ctypes.windll.gdi32.AddFontResourceExW(ctypes.c_wchar_p(chemin), 0x10, None)  # FR_PRIVATE
-            else:
-                ctk.FontManager.load_font(chemin)
 
 
 def construire(cle, mode="sombre"):
@@ -143,48 +139,21 @@ def appliquer(cle, mode):
     """Change le thème en cours. L'appelant reconstruit ensuite la fenêtre."""
     charger_polices(cle if cle in THEMES else "violet")
     C.__dict__.update(construire(cle, mode).__dict__)
-    ctk.set_appearance_mode("light" if C.clair else "dark")
-    _theme_ctk()
 
 
-def _theme_ctk():
-    """Couleurs par défaut des widgets customtkinter (mêmes valeurs en clair et en sombre : on gère nous-mêmes)."""
-    valeurs = {
-        "CTk": dict(fg_color=C.BG), "CTkToplevel": dict(fg_color=C.BG),
-        "CTkFrame": dict(fg_color=C.PANEL, top_fg_color=C.PANEL, border_color=C.BORDER),
-        "CTkLabel": dict(text_color=C.TXT),
-        "CTkButton": dict(fg_color=C.ACC, hover_color=C.ACC_H, border_color=C.BORDER2, text_color=C.ON_ACC),
-        "CTkEntry": dict(fg_color=C.BG, border_color=C.BORDER2, text_color=C.TXT, placeholder_text_color=C.DIM),
-        "CTkSwitch": dict(fg_color=C.TRACK, progress_color=C.ACC, button_color=C.TXT,
-                          button_hover_color=C.TXT2, text_color=C.TXT),
-        "CTkSlider": dict(fg_color=C.TRACK, progress_color=C.ACC, button_color=C.ACC_T, button_hover_color=C.TXT),
-        "CTkComboBox": dict(fg_color=C.BG, border_color=C.BORDER2, button_color=C.BORDER2,
-                            button_hover_color=C.ACC, text_color=C.TXT),
-        "CTkOptionMenu": dict(fg_color=C.BG, button_color=C.BG, button_hover_color=C.TRACK, text_color=C.TXT),
-        "DropdownMenu": dict(fg_color=C.PANEL, hover_color=C.BANDE, text_color=C.TXT),
-        "CTkScrollbar": dict(button_color=C.TRACK, button_hover_color=C.BORDER2),
-        "CTkSegmentedButton": dict(fg_color=C.BG, selected_color=C.ACC, selected_hover_color=C.ACC_H,
-                                   unselected_color=C.BG, unselected_hover_color=C.TRACK, text_color=C.TXT),
-    }
-    for widget, couleurs in valeurs.items():
-        for cle, coul in couleurs.items():
-            if cle in ctk.ThemeManager.theme.get(widget, {}):
-                ctk.ThemeManager.theme[widget][cle] = [coul, coul]
-
-
-def police(taille, gras=False, genre="ui", th=None):
-    """genre : ui (texte), titre, chiffre. La taille est corrigée selon la police du thème."""
+def _choix_police(taille, gras, genre, th):
+    """(famille, taille, graisse). genre : ui (texte), titre, chiffre. La taille est corrigée selon la police du thème."""
     th = th or C
     if genre == "ui":
-        return ctk.CTkFont(th.ui, round(taille * th.k), "bold" if gras else "normal")
+        return th.ui, round(taille * th.k), "bold" if gras else "normal"
     fam, poids = (th.titre, th.gras_titre) if genre == "titre" else (th.chiffre, th.gras_chiffre)
-    return ctk.CTkFont(fam, round(taille * th.kt), "bold" if poids else "normal")
+    return fam, round(taille * th.kt), "bold" if poids else "normal"
 
 
 def police_canvas(taille, genre="ui", echelle=1.0, gras=False, th=None):
-    """Même chose pour du texte dessiné sur un Canvas : taille en pixels, déjà mise à l'échelle."""
-    f = police(taille, gras, genre, th)
-    return f.cget("family"), -max(1, round(f.cget("size") * echelle)), f.cget("weight")
+    """Police pour du texte dessiné : taille en pixels, déjà mise à l'échelle."""
+    fam, corps, poids = _choix_police(taille, gras, genre, th)
+    return fam, -max(1, round(corps * echelle)), poids
 
 
 def titre(texte):

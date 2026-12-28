@@ -36,7 +36,7 @@ class Etat:
 @dataclass(frozen=True)
 class Style:
     """Réglages d'apparence, une fois résolus (voir overlay.style_actuel)."""
-    th: object = field(hash=False, compare=False)  # thème (version sombre)
+    th: object = field(hash=False, compare=False)  # thème
     format: str
     police: str  # chemin du fichier
     petite: str
@@ -161,6 +161,18 @@ def _lueur(masque, couleur, rayon, force):
 
 
 # ---------- Plaques : la matière de chaque thème ----------
+FONDS = {  # dégradé de la plaque (haut, bas), puis fond de l'anneau : (sombre, clair)
+    "violet": (("#241644", "#0d0719", "#120a24"), ("#fdfaff", "#e2d3fb", "#faf6ff")),
+    "glace": (("#1b4359", "#0a1f2c", "#0b2433"), ("#f6fcff", "#c9e2f0", "#eff8fd")),
+    "braise": (("#ff4a55", "#e3152c", "#1b0306"), ("#ff4a55", "#e3152c", "#fff4ea")),
+    "neon": (("#04170b", "#020a05", "#031108"), ("#f1f8ee", "#d0e4ca", "#ebf4e7")),
+    "ambre": (("#0c0e10", "#171b1e", "#101315"), ("#fafbf7", "#e2e5dc", "#f3f4ef")),
+    "sakura": (("#fff6fa", "#ffd9e7", "#fff3f8"), ("#fff6fa", "#ffd9e7", "#fff3f8")),
+    "mono": (("#050505", "#050505", "#050505"), ("#fcfcfc", "#fcfcfc", "#fcfcfc")),
+}
+JAUNE = "#ffd23a"  # le liseré de l'autocollant Arcade, le même en clair
+
+
 def _contour_plaque(cle, w, h, m, u):
     """Contour de la plaque, en points, dans une image avec une marge `m`."""
     x0, y0, x1, y1 = m, m, m + w, m + h
@@ -177,6 +189,7 @@ def _contour_plaque(cle, w, h, m, u):
 def _plaque(cle, w, h, m, u, st):
     """Fond complet de l'overlay (lueur comprise), dessiné une seule fois."""
     th, W, H = st.th, w + 2 * m, h + 2 * m
+    haut, bas, _ = FONDS[cle][th.clair]
     im = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     rayon = {"violet": 12 * u, "sakura": h / 2, "ambre": 6 * u, "neon": 1}.get(cle, 0)
 
@@ -201,38 +214,38 @@ def _plaque(cle, w, h, m, u, st):
 
     if cle == "violet":  # verre fumé et lueur
         im.alpha_composite(_lueur(masque, th.ACC, 5 * u, .55))
-        remplir(_degrade(W, H, "#241644", "#0d0719", .93, .93))
+        remplir(_degrade(W, H, haut, bas, .93, .93))
         d = int(h * 2.2)  # une nébuleuse dans le coin
         tache = Image.new("RGBA", (d, d), rgba(th.ACC, 0))
-        tache.putalpha(ImageChops.invert(Image.radial_gradient("L")).resize((d, d)).point(lambda v: int(max(0, v - 70) * .62)))
+        tache.putalpha(ImageChops.invert(Image.radial_gradient("L")).resize((d, d)).point(lambda v: int(max(0, v - 70) * (.30 if th.clair else .62))))
         halo = Image.new("RGBA", (W, H), rgba(th.ACC, 0))
         halo.paste(tache, (W - m - d // 2, m - d // 2))
         remplir(halo)
         lisere(th.ACC_T, .62, 1)
     elif cle == "glace":  # bloc de glace : facettes et arête brillante
         im.alpha_composite(_lueur(masque, "#02131f", 3 * u, .6))
-        remplir(_degrade(W, H, "#1b4359", "#0a1f2c", .92, .94))
+        remplir(_degrade(W, H, haut, bas, .92, .94))
 
         def facettes(d, k):
             d.polygon([(m * k, m * k), ((m + w * .42) * k, m * k), ((m + w * .20) * k, (m + h) * k), (m * k, (m + h) * k)],
                       fill=rgba(th.ACC_T, .13))
             d.polygon([((m + w * .42) * k, m * k), ((m + w * .60) * k, m * k), ((m + w * .20) * k, (m + h) * k)],
-                      fill=rgba("#ffffff", .10))
+                      fill=rgba("#ffffff", .55 if th.clair else .10))
             d.polygon([((m + w) * k, m * k), ((m + w) * k, (m + h) * k), ((m + w * .80) * k, (m + h) * k)],
                       fill=rgba(th.ACC2, .14))
         remplir(_forme(W, H, facettes))
-        lisere("#dff6ff", .7, 1)
+        lisere(th.ACC if th.clair else "#dff6ff", .7, 1)
     elif cle == "braise":  # autocollant de borne d'arcade
         ombre = Image.new("L", (W, H), 0)
         ombre.paste(masque, (round(3 * u), round(3 * u)))
         noir = Image.new("RGBA", (W, H), rgba("#120205", 0))
         noir.putalpha(ombre.point(lambda v: int(v * .9)))
         im.alpha_composite(noir)
-        remplir(_degrade(W, H, "#ff4a55", "#e3152c"))
+        remplir(_degrade(W, H, haut, bas))
 
         def motif(d, k):
             d_ = h * .22
-            for a, b, coul in ((0, 5 * u, th.ACC2), (5 * u, 7.5 * u, "#1b0306")):
+            for a, b, coul in ((0, 5 * u, JAUNE), (5 * u, 7.5 * u, "#1b0306")):
                 d.polygon([((m + d_ + a) * k, m * k), ((m + d_ + b) * k, m * k), ((m + b) * k, (m + h) * k), ((m + a) * k, (m + h) * k)],
                           fill=rgba(coul))
             pas = 4.4 * u
@@ -246,7 +259,7 @@ def _plaque(cle, w, h, m, u, st):
         remplir(_forme(W, H, motif))
     elif cle == "neon":  # tube cathodique
         im.alpha_composite(_lueur(masque, th.ACC, 4 * u, .30))
-        remplir(_degrade(W, H, "#04170b", "#020a05", .95, .95))
+        remplir(_degrade(W, H, haut, bas, .95, .95))
         lignes = Image.new("RGBA", (W, H), (0, 0, 0, 0))
         d = ImageDraw.Draw(lignes)
         for y in range(m, m + h, 3):
@@ -258,10 +271,10 @@ def _plaque(cle, w, h, m, u, st):
             d.line([(x, y), (x, y + sy * c)], fill=rgba(th.ACC_T), width=e)
     elif cle == "ambre":  # instrument de bord : cadre biseauté, vis
         im.alpha_composite(_lueur(masque, "#000000", 3 * u, .7))
-        remplir(_degrade(W, H, "#4a5157", "#1a1d20"))
+        remplir(_degrade(W, H, *(("#d3d6cf", "#8d938c") if th.clair else ("#4a5157", "#1a1d20"))))
         interieur = _masque(W, H, lambda d, k: d.rounded_rectangle(
             [(m + 2.4 * u) * k, (m + 2.4 * u) * k, (m + w - 2.4 * u) * k, (m + h - 2.4 * u) * k], radius=4 * u * k, fill=255))
-        c = _degrade(W, H, "#0c0e10", "#171b1e")
+        c = _degrade(W, H, haut, bas)
         c.putalpha(interieur)
         im.alpha_composite(c)
         c = Image.new("RGBA", (W, H), rgba(th.ACC, 0))
@@ -269,13 +282,13 @@ def _plaque(cle, w, h, m, u, st):
         im.alpha_composite(c)
     elif cle == "sakura":  # pastille de papier, une fleur posée au coin
         im.alpha_composite(_lueur(masque, "#7a1f45", 4 * u, .5))
-        remplir(_degrade(W, H, "#fff6fa", "#ffd9e7", .97, .97))
+        remplir(_degrade(W, H, haut, bas, .97, .97))
         lisere("#ff9cc4", .8, 1)
         im.alpha_composite(_forme(W, H, lambda d, k: _fleur(d, k, m + w - 11 * u, m + 3 * u, 12.5 * u, .3)))
         im.alpha_composite(_forme(W, H, lambda d, k: _fleur(d, k, m + h * .30, m + h - u, 7 * u, 1.1)))
     else:  # encre : un coup de pinceau, et le sceau rouge
-        im.alpha_composite(_lueur(masque, "#ffffff", 1.2 * u, .35))
-        remplir(Image.new("RGBA", (W, H), rgba("#050505", .96)))
+        im.alpha_composite(_lueur(masque, "#000000" if th.clair else "#ffffff", 1.2 * u, .35))
+        remplir(Image.new("RGBA", (W, H), rgba(haut, .96)))
     return im
 
 
@@ -348,7 +361,7 @@ def _anneau(cle, diam, m, pct, couleur, st):
         pts = [pt(a + (b - a) * i / n, q2) for i in range(n + 1)] + [pt(b + (a - b) * i / n, q1) for i in range(n + 1)]
         d.polygon([(x * k, y * k) for x, y in pts], fill=coul)
 
-    fond = {"sakura": "#fff3f8", "mono": "#050505", "braise": "#1b0306", "neon": "#031108", "ambre": "#101315", "glace": "#0b2433"}.get(cle, "#120a24")
+    fond = FONDS[cle][th.clair][2]
 
     def dessin(d, k):
         q = r * (.985 if cle != "mono" else .80)
@@ -382,7 +395,7 @@ def _anneau(cle, diam, m, pct, couleur, st):
                 fin = part * rr.uniform(.90, 1.0)
                 pts = [pt(-60 + 330 * fin * i / 60, r * .88 + e * (1 - .45 * i / 60)) for i in range(61)]
                 if part > .01:
-                    d.line([(x * k, y * k) for x, y in pts], fill=rgba("#ffffff", rr.uniform(.8, 1)), width=max(1, round(r * .021 * k)), joint="curve")
+                    d.line([(x * k, y * k) for x, y in pts], fill=rgba(th.TXT, rr.uniform(.8, 1)), width=max(1, round(r * .021 * k)), joint="curve")
         else:
             quartier(d, k, 0, 360, r * .84, r * .93, rgba(melange(fond, th.TXT, .16), .95))
             if part > .005:
@@ -447,7 +460,7 @@ def _encres(st, plaque):
     if plaque and st.cle.startswith("braise"):
         return ("#fff7ef" if st.couleur == st.th.ACC_T else st.couleur), "#ffe3dc", "#5e0512"
     if plaque and st.cle.startswith("mono"):
-        return st.couleur, "#bdbdbd", "#ffffff"
+        return st.couleur, "#4a4a4a" if st.th.clair else "#bdbdbd", st.th.TXT
     return st.couleur, st.th.TXT2, st.th.TXT
 
 
@@ -463,15 +476,15 @@ def dessiner(e, st):
     chiffre, texte, creux = _encres(st, st.format not in ("chiffre", "courbe"))
     if e.attenue:
         chiffre = melange(chiffre, "#8a8a8a" if cle != "sakura" or st.format in ("chiffre", "courbe") else "#c9a5b4", .7 * e.attenue)
-    accent = {"braise": th.ACC2, "sakura": "#e0437f"}.get(cle, chiffre) if st.format not in ("chiffre", "courbe") else chiffre
+    accent = {"braise": JAUNE, "sakura": "#e0437f"}.get(cle, chiffre) if st.format not in ("chiffre", "courbe") else chiffre
     if st.format == "anneau":
         diam = round(max(ln * 1.62, hc * 3.1, 58 * u))
-        im = _anneau(cle, diam, m, round(max(0, min(1, e.intensite)) * 100), {"sakura": "#e0437f", "mono": "#ffffff", "braise": th.ACC}.get(cle, chiffre), st).copy()
+        im = _anneau(cle, diam, m, round(max(0, min(1, e.intensite)) * 100), {"sakura": "#e0437f", "mono": th.TXT, "braise": th.ACC}.get(cle, chiffre), st).copy()
         c = m + diam / 2
         if cle == "braise":
-            chiffre = "#ffffff" if not e.attenue else chiffre
+            chiffre = (th.ACC_T if th.clair else "#ffffff") if not e.attenue else chiffre
         _nombre(im, round(c - ln / 2), round(c - hc / 2 - petit * .28), e, st, chiffre)
-        _ecrire(im, c, c + hc / 2 + petit * .95, e.suffixe or "APM", st, petit, texte if cle != "braise" else "#ff9d94", .9, "c")
+        _ecrire(im, c, c + hc / 2 + petit * .95, e.suffixe or "APM", st, petit, texte if cle != "braise" else th.ACC_T if th.clair else "#ff9d94", .9, "c")
     elif st.format in ("chiffre", "courbe"):
         ls = _etiquette(st.petite, petit, e.suffixe)[0].width + 4 * u if e.suffixe else 0
         lcourbe = round(92 * u) if st.format == "courbe" else 0
@@ -524,7 +537,7 @@ def dessiner(e, st):
                 [(m + w - 9 * u - q) * k, (m + 8 * u - q) * k, (m + w - 9 * u + q) * k, (m + 8 * u + q) * k], fill=rgba("#ff5a4d"))))
     if e.eclat > 0:  # nouveau peak : l'overlay s'illumine un instant
         aura = im.getchannel("A").point(lambda v: 255 if v > 90 else 0)
-        base = _lueur(aura, th.ACC2 if cle not in ("mono",) else "#ffffff", 5 * u, 1.3 * e.eclat)
+        base = _lueur(aura, th.ACC2 if cle != "mono" else th.TXT, 5 * u, 1.3 * e.eclat)
         base.alpha_composite(im)
         im = base
     if e.libre:

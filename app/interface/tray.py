@@ -1,8 +1,8 @@
 """Icône dans la zone de notification (chargée seulement quand l'app s'y réduit)."""
-from PIL import Image
-
+from interface.embleme import tuile
+from interface.themes import C
 from noyau import NOM
-from noyau.chemins import TUILE, journaliser
+from noyau.chemins import journaliser
 from noyau.langue import T
 
 
@@ -28,14 +28,21 @@ class Tray:
                 pystray.MenuItem(T("Pause / resume counting", "Mettre en pause / reprendre"), demander("pause")),
                 pystray.Menu.SEPARATOR,
                 pystray.MenuItem(T("Quit", "Quitter"), demander("quitter")))
-            image = Image.open(TUILE).convert("RGBA").resize((64, 64), Image.LANCZOS)
-            self.icone = pystray.Icon("lightapm", image, NOM, menu)
+            self.icone = pystray.Icon("lightapm", tuile(C, 32), NOM, menu)
             self.icone.run_detached()
             return True
         except Exception:
             journaliser()
             self.icone = None
             return False
+
+    def habiller(self):
+        """Le thème a changé : l'icône aussi."""
+        if self.icone:
+            try:
+                self.icone.icon = tuile(C, 32)
+            except Exception:
+                journaliser()
 
     def cacher(self):
         icone, self.icone = self.icone, None

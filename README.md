@@ -7,7 +7,7 @@
 **Your live APM on top of your games, and your stats for every game, session after session.**
 
 ![Windows 10/11](https://img.shields.io/badge/Windows-10%20%7C%2011-a855f7?style=flat-square)
-![Version](https://img.shields.io/badge/version-2.1.0-a855f7?style=flat-square)
+![Version](https://img.shields.io/badge/version-2.3.0-a855f7?style=flat-square)
 ![Python](https://img.shields.io/badge/Python-3.9%2B-2a2140?style=flat-square)
 ![Free](https://img.shields.io/badge/price-free-2a2140?style=flat-square)
 [![MIT License](https://img.shields.io/badge/license-MIT-2a2140?style=flat-square)](LICENSE)
@@ -44,9 +44,9 @@
 | --- | --- |
 | **Only your games** | Steam, Epic, Riot, Xbox, GOG, Ubisoft, EA, emulators: the game you're playing is recognized on its own. Browsers, Discord, screenshot tools and launchers are ignored, even in full screen. |
 | **Overlay drawn for your theme** | Five formats: number, badge, ring, graph, board. Put it anywhere on your screen: once locked, clicks go right through it. It hides on the desktop and comes back in game. |
-| **Alive, never in the way** | Artwork, needle, graphs and pages move. The artwork stops while you play, and it can all be turned off. |
+| **Alive, never in the way** | 60 frames per second, and every click shows right away. The artwork stops while you play, and it can all be turned off. |
 | **Per-game stats** | Average, peak and low of every session, your progress over time, and each session minute by minute. |
-| **7 themes** | Not just a color: font, shapes, charts and artwork all change. Dark or light, with no restart. |
+| **7 themes** | Not just a color: font, shapes, charts, artwork and even the logo change. Dark or light, with no restart. |
 | **AFK pause** | Step away from the keyboard and your APM freezes. Come back and it picks up exactly where it left off. |
 | **End-of-session summary** | A small card with your average, peak and low. |
 | **Your data stays home** | Everything is on your PC. CSV export in one click. |
@@ -96,12 +96,17 @@ program stays in full screen, lightAPM asks you once. Something missing? Add you
 Nebula, Frost, Arcade, Terminal, Cockpit, Sakura and Ink, each in dark and light, in **Settings › Appearance**.
 In Cockpit, the needle really follows your APM.
 
+<img src="docs/logos.png" alt="The logo in each of the seven themes" width="560">
+
+The logo follows too, in the window, in the taskbar and next to the clock.
+
 ## The overlay
 
 <img src="docs/formats.en.png" alt="The five overlay formats in each of the seven themes">
 
 Pick the format, size and opacity in **Settings › Overlay**, with a preview in a game scene. On the badge and the ring, the gauge
 is full when you reach your best minute on this game. When you beat it, the overlay lights up.
+It matches your theme, in dark and in light; you can also pick its color and font.
 
 ## Hotkeys
 
@@ -160,7 +165,7 @@ lightAPM.exe          launcher: installs what's needed and starts the app
 app/lightapm.py       entry point, and update installer
 app/noyau/            core: settings, counting, sessions, statistics
 app/detection/        window in front, game libraries, game / not a game
-app/interface/        window, overlay, themes and artwork
+app/interface/        window, overlay, themes and artwork (scene.py: the whole window as a single image)
 app/assets/           logo, icons and fonts (OFL license)
 tests/                automated tests: python -m unittest
 outils/publier.py     prepares a new version

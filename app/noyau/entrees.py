@@ -1,12 +1,10 @@
 """Écoute du clavier et de la souris (touches pressées, clics, molette) et raccourcis de l'app.
 
-Sous Windows, tout se passe dans le filtre de bas niveau de pynput : on lit seulement le code de la touche,
-jamais le texte tapé, et les mouvements de souris sont écartés tout de suite pour ne rien coûter en jeu.
+Sous Windows, les événements viennent de Raw Input (voir brut.py) : la souris n'attend jamais après l'app. pynput ne sert
+que de secours. On lit seulement le code de la touche, jamais le texte tapé.
 """
 import ctypes
 import time
-
-from pynput import keyboard, mouse
 
 from noyau.chemins import WIN, journaliser
 
@@ -47,18 +45,39 @@ class Entrees:
 
     def demarrer(self):
         if WIN:
-            self.clavier = keyboard.Listener(win32_event_filter=self._clavier_win)
-            self.souris = mouse.Listener(win32_event_filter=self._souris_win)
+            from noyau.brut import EntreesBrutes
+            self.brutes = EntreesBrutes(self._recevoir)
+            if self.brutes.demarrer():
+                return
+        from pynput import keyboard, mouse
+        if WIN:
+            self.ecoutes = (keyboard.Listener(win32_event_filter=self._clavier_win), mouse.Listener(win32_event_filter=self._souris_win))
         else:  # développement hors Windows
-            self.clavier = keyboard.Listener(on_press=lambda k, *_: self._presser(self._nom_pynput(k)),
-                                             on_release=lambda k, *_: self.enfoncees.discard(self._nom_pynput(k)))
-            self.souris = mouse.Listener(on_click=lambda x, y, b, bas, *_: bas and self._clic(),
-                                         on_scroll=lambda *_: self._molette())
-        for ecoute in (self.clavier, self.souris):
+            def nom(k):
+                return k.name if isinstance(k, keyboard.Key) else (getattr(k, "char", None) or f"vk{getattr(k, 'vk', None)}").lower()
+
+            self.ecoutes = (keyboard.Listener(on_press=lambda k, *_: self._presser(nom(k)),
+                                              on_release=lambda k, *_: self.enfoncees.discard(nom(k))),
+                            mouse.Listener(on_click=lambda x, y, b, bas, *_: bas and self._clic(),
+                                           on_scroll=lambda *_: self._molette()))
+        for ecoute in self.ecoutes:
             ecoute.daemon = True
             ecoute.start()
 
-    # --- Windows ---
+    # --- Windows, Raw Input ---
+    def _recevoir(self, evenements):
+        ignorer = self.cfg["ignore_injected"]
+        for e in evenements:
+            if e[0] == "touche":
+                _, vk, enfoncee, injectee = e
+                if not enfoncee:
+                    self.enfoncees.discard(vk)
+                elif not (injectee and ignorer):
+                    self._presser(vk, nom_touche)
+            elif not (e[1] and ignorer):
+                self._clic() if e[0] == "clic" else self._molette()
+
+    # --- Windows, secours (crochets de pynput) ---
     def _clavier_win(self, msg, data):
         try:
             if msg in (0x100, 0x104):  # WM_KEYDOWN, WM_SYSKEYDOWN
@@ -84,12 +103,6 @@ class Entrees:
         return False
 
     # --- Commun ---
-    @staticmethod
-    def _nom_pynput(k):
-        if isinstance(k, keyboard.Key):
-            return k.name
-        return (getattr(k, "char", None) or f"vk{getattr(k, 'vk', None)}").lower()
-
     def _presser(self, touche, nommer=str):
         if touche in self.enfoncees:  # répétition automatique d'une touche maintenue
             return

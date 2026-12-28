@@ -4,24 +4,22 @@ import tkinter as tk
 from collections import deque
 from types import SimpleNamespace
 
-import customtkinter as ctk
-from PIL import Image
-
 from detection import windows
-from interface import animation, commandes, dialogues, themes
-from interface.accueil import Accueil
+from interface import animation, dialogues, themes
+from interface.accueil import HAUTEUR_HERO, Accueil, fond_bandeau
 from interface.assistant import Assistant
-from interface.commandes import Nav
-from interface.icones import fabrique, icone
+from interface.decors import illustration
+from interface.elements import Bouton, Filet, Flux, Logo, Nav, Texte, px, vider_memoire
+from interface.embleme import fichier_icone
 from interface.jeux import Jeux
 from interface.overlay import Overlay
-from interface.reglages import Reglages
+from interface.reglages import Reglages, rubriques
+from interface.scene import Scene, Zone
 from interface.themes import C, titre
 from interface.tray import Tray
-from interface.widgets import boite, bouton, image_ctk, lien, texte
 from noyau import AUTEUR, NOM, URL_AUTEUR, VERSION, systeme
 from noyau.apm import Compteur
-from noyau.chemins import LOGO, TUILE, journaliser
+from noyau.chemins import ICO, attendre_ecritures, journaliser
 from noyau.config import cfg
 from noyau.entrees import Entrees, derniere_entree_windows
 from noyau.langue import T
@@ -39,18 +37,18 @@ class App:
         self.demandes = deque()  # messages des autres threads (raccourcis, zone de notification, mises à jour)
         self.historique = deque(maxlen=120)  # un APM par seconde, pour la courbe en direct
         self.tri, self.rubrique, self.etape_assistant = "recent", "apparence", 0
-        self.page = self.contenu = self._dialogue_maj = self._sauver = None
+        self.page = self._dialogue_maj = self._sauver = self._avance = self._net = None
         self.nom_page = "direct"
         self._tics, self._images, self._maj_annoncee = 0, 0, False
-        self._voile, self._tour_voile, self._sous_voile = None, 0, False  # voir _reconstruire_en_fondu
+        self.pages, self.secondes = {}, 0  # pages déjà construites ; nombre de points passés dans l'historique
 
         themes.appliquer(cfg["theme"], cfg["mode"])
-        ctk.set_widget_scaling(cfg["scale"] / 100)
-        self.root = ctk.CTk()
+        self.root = tk.Tk()
+        self.root.withdraw()  # elle n'apparaît qu'une fois entièrement dessinée
         self.root.title(NOM)
         self.root.report_callback_exception = journaliser
-        self.root.minsize(980, 620)
-        self.root.geometry(cfg["win_geom"] if systeme.geometrie_valide(cfg["win_geom"]) else "1040x740")
+        self._zoom = systeme.zoom(self.root)
+        self._geometrie(cfg["win_geom"] if systeme.geometrie_valide(cfg["win_geom"]) else "1040x740")
 
         self.anim = animation.demarrer(self.root)
         self.anim.visible = self._regardee
@@ -65,163 +63,228 @@ class App:
         self.tray = Tray(self.demandes)
         self.etat = self._lire_etat()
         self.overlay = Overlay(self.root, cfg, self.demandes)
+        self.scene = Scene(self.root)
+        self.scene.place(x=0, y=0, relwidth=1, relheight=1)
+        self.scene.au_changement_de_taille = self._etirer
+        self.scene.dimensionner(*self._taille_prevue)
+        self.anim.apres.append(self.scene.rafraichir)
         self._record, self._minutes = 0, {}
         self.overlay.sur_changement = self._ecrire_boutons_overlay
-        self.construire()
+        self.cote = None
+        self._habiller()  # la fenêtre elle-même est composée quand elle s'ouvre, voir _montrer
 
         self.root.protocol("WM_DELETE_WINDOW", self._fermer)
         self.root.protocol("WM_SAVE_YOURSELF", self._sauver_tout)  # Windows s'éteint
         self.root.bind("<Unmap>", self._reduite)
-        for delai in (400, 1200):  # customtkinter remet son icône juste après l'ouverture
-            self.root.after(delai, self._icone)
 
     # ---------- Construction ----------
-    def construire(self):
-        """(Re)dessine toute la fenêtre avec le thème et la langue du moment."""
+    def _habiller(self):
+        """Applique le thème et le zoom du moment à tout ce qui n'est pas dans la fenêtre."""
         themes.appliquer(cfg["theme"], cfg["mode"])
-        commandes.vider_memoire()
-        ancien, self.page = self.contenu, None
-        self.root.configure(fg_color=C.BG)
-        self.contenu = boite(self.root, C.BG)
-        if cfg["setup_done"]:
-            self._cadre()
-            self.aller(self.nom_page)
-        else:
-            self.page = Assistant(self.contenu, self, self._assistant_fini)
-        self.contenu.pack(fill="both", expand=True)
-        if ancien:
-            ancien.destroy()
-        self.root.update_idletasks()
-        systeme.colorer_titre(self.root, C.COTE if cfg["setup_done"] else C.BG, C.TXT)
+        C.s = self._zoom * cfg["scale"] / 100
+        self.root.configure(bg=C.BG)
+        self._icone()
         self.overlay.restyler()
 
-    def _reconstruire_en_fondu(self):
-        """Changer de thème : un voile à la nouvelle couleur passe devant pendant que tout se redessine."""
-        if not self.anim.actif or not self.root.winfo_viewable():
-            self.construire()
+    def _oublier(self):
+        if self.page:
+            self.page.cacher()
+        self.page, self.pages, self.cote = None, {}, None
+
+    def construire(self):
+        """(Re)compose toute la fenêtre avec le thème et la langue du moment."""
+        self._oublier()
+        self._habiller()
+        if cfg["setup_done"]:
+            self.nav = Nav([("direct", T("Live", "En direct"), "direct"), ("jeux", T("My games", "Mes jeux"), "jeux"),
+                            ("reglages", T("Settings", "Réglages"), "reglages")], self.nom_page, self.aller, 186, hauteur=42, fond=C.COTE)
+            self.cote = Zone(self.scene, C.COTE)
+            self._poser_page(self.nom_page)
+        else:
+            self.page = Assistant(self, self._assistant_fini)
+        self._disposer()
+        systeme.colorer_titre(self.root, C.COTE if cfg["setup_done"] else C.BG, C.TXT, not C.clair)
+        self._preparer()
+
+    def passer(self, action, rect=None, duree=140):
+        """Fait `action` (changer de page, de rubrique…) et passe de l'ancienne image à la nouvelle."""
+        self.scene.fermer_tout()
+        action()
+        self.scene.passer(rect or self._zone_page(), duree)
+        self.scene.relire_souris()
+
+    def _reconstruire(self):
+        """Nouveau thème, nouvelle langue, nouvelle taille : l'ancienne fenêtre se fond dans la nouvelle."""
+        if not self.page:  # réduite entre-temps
+            self._habiller()
             return
-        self._tour_voile += 1  # un autre thème choisi entre-temps : le même voile repart, l'ancien passage s'arrête là
-        tour = self._tour_voile
-        if not (self._voile and self._voile.winfo_exists()):
-            self._voile = tk.Toplevel(self.root)
-            self._voile.withdraw()
-            self._voile.overrideredirect(True)
-            self._voile.attributes("-topmost", True, "-alpha", 0.0)
-        voile, depart = self._voile, float(self._voile.attributes("-alpha"))
-        voile.configure(bg=themes.construire(cfg["theme"], cfg["mode"]).BG)
-        voile.geometry(f"{self.root.winfo_width()}x{self.root.winfo_height()}+{self.root.winfo_rootx()}+{self.root.winfo_rooty()}")
-        voile.deiconify()
+        pos = self.page.zone.pos
 
-        def derriere():
-            self._sous_voile = self.anim.retenu = True
-            try:
-                self.construire()
-            finally:
-                self._sous_voile = False
-                self.root.after(30, lever)
+        def changer():
+            self.construire()
+            self.page.zone.pos = pos
+            self.page.zone.finir()
+        self.passer(changer, (0, 0, *self.scene.taille), 240)
 
-        def lever():
-            try:
-                self.root.update()  # Windows peint tout, à l'abri du voile
-            except tk.TclError:  # l'app vient d'être quittée
+    def _preparer(self):
+        """Dessine d'avance ce qui n'a pas encore été vu, par petits bouts de quelques millisecondes : ainsi même la
+        première visite d'une page est immédiate."""
+        if self._avance:
+            self.root.after_cancel(self._avance)
+        travail = self._d_avance()
+
+        def suite():
+            self._avance = None
+            if self.suivi.actuel or self.anim.en_cours("passage"):  # jamais pendant une partie, ni une transition
+                self._avance = self.root.after(1000 if self.suivi.actuel else 100, suite)
                 return
-            if tour == self._tour_voile:
-                self.anim.retenu = False
-                self.anim.animer("voile", 300, lambda t: voile.attributes("-alpha", 1 - t), fin=voile.destroy)
+            limite = time.perf_counter() + .004
+            try:
+                while time.perf_counter() < limite:
+                    next(travail)
+            except StopIteration:
+                return
+            except Exception:
+                journaliser()
+                return
+            self._avance = self.root.after(12, suite)
+        self._avance = self.root.after(400, suite)
 
-        self.anim.animer("voile", 130, lambda t: voile.attributes("-alpha", depart + (1 - depart) * t), fin=derriere)
+    def _d_avance(self):
+        """Tout ce qu'il y a à préparer, une étape à la fois."""
+        if not cfg["setup_done"]:
+            return
+        largeur = self.scene.taille[0] - px(207 + 26)
+        fond_bandeau(largeur - px(26), px(HAUTEUR_HERO), C.cle, C.clair, C.s)
+        yield
+        for nom, rubrique in [("jeux", None)] + [("reglages", r[0]) for r in rubriques()]:
+            page = Jeux(self) if nom == "jeux" else Reglages(self, rubrique)
+            page.placer(0, 0, largeur, self.scene.taille[1])
+            for e in list(page.zone.elements):
+                yield
+                e.image()
 
-    def _cadre(self):
-        """Barre latérale : logo, pages, commandes de l'overlay, signature."""
-        cote = boite(self.contenu, C.COTE, width=206)
-        cote.pack(side="left", fill="y")
-        cote.pack_propagate(False)
-        ctk.CTkFrame(self.contenu, width=1, corner_radius=0, fg_color=C.BORDER).pack(side="left", fill="y")
-        marque = boite(cote)
-        marque.pack(fill="x", padx=16, pady=(20, 22))
-        try:
-            logo = Image.open(LOGO).convert("RGBA")
-            teinte = Image.new("RGBA", logo.size, C.ACC)  # le logo prend la couleur du thème
-            teinte.putalpha(logo.getchannel("A"))
-            ctk.CTkLabel(marque, text="", image=image_ctk(teinte, (34, 34))).pack(side="left")
-        except OSError:
-            journaliser()
-        texte(marque, titre(NOM), 20, True, genre="titre").pack(side="left", padx=(10, 0))
-        nav = boite(cote)
-        nav.pack(fill="x", padx=10)
-        self.nav = Nav(nav, (("direct", T("Live", "En direct"), fabrique("direct")), ("jeux", T("My games", "Mes jeux"), fabrique("jeux")),
-                             ("reglages", T("Settings", "Réglages"), fabrique("reglages"))), self.aller, 186, hauteur=42, fond=C.COTE)
-        self.nav.pack()
+    # --- Disposition ---
+    def _zone_page(self):
+        """Tout ce qui n'est pas la barre latérale."""
+        return (px(207) if self.cote else 0, 0, *self.scene.taille)
 
-        pied = boite(cote)
-        pied.pack(side="bottom", fill="x", padx=16, pady=(10, 14))
-        lien(pied, T(f"by {AUTEUR}", f"par {AUTEUR}"), URL_AUTEUR).pack(side="left")
-        texte(pied, f"v{VERSION}", 11, couleur=C.MUTED).pack(side="right")
-        o = boite(cote)
-        o.pack(side="bottom", fill="x", padx=12, pady=(0, 4))
-        self.b_maj = bouton(o, "", self.proposer_maj, "plein", 180, 36)  # n'apparaît que s'il y a une mise à jour
-        self.info_overlay = texte(o, "", 12, couleur=C.MUTED, largeur=170)
-        self.info_overlay.pack(fill="x", padx=4, pady=(0, 8))
-        self.b_verrou = bouton(o, "", self._basculer_verrou, largeur=180, hauteur=36, compound="left")
-        self.b_verrou.pack(fill="x", pady=(0, 6))
-        self.b_voir = bouton(o, "", lambda: self.overlay.basculer(), "discret", 180, 34, compound="left")
-        self.b_voir.pack(fill="x")
-        self.zone = boite(self.contenu)
-        self.zone.pack(side="left", fill="both", expand=True, padx=(26, 18), pady=(24, 18))
-        self._ecrire_boutons_overlay()
-        self._montrer_maj()
+    def _disposer(self):
+        """Donne leur place à la barre latérale et à la page."""
+        w, h = self.scene.taille
+        self.root.minsize(round(980 * self._zoom), round(620 * self._zoom))
+        if not self.page:
+            return
+        if self.cote:
+            self.cote.placer(0, 0, px(207), h)
+            self._barre_laterale()
+            x = px(207) + px(26)
+            self.page.placer(x, 0, w - x, h)
+            self.scene.zones = [self.cote, *self.page.zones]
+        else:
+            self.page.placer(0, 0, w, h)
+            self.scene.zones = self.page.zones
+        self.scene.salir((0, 0, w, h))
+
+    def _etirer(self):
+        """La fenêtre change de taille : mise en page exacte tout de suite, illustrations nettes juste après."""
+        if self.page and self.root.winfo_viewable():
+            illustration.presse = True
+            if self._net:
+                self.root.after_cancel(self._net)
+            self._net = self.root.after(140, self._nettete)
+        self._disposer()
+
+    def _nettete(self):
+        self._net, illustration.presse = None, False
+        if self.page:
+            self.page.affiner()
+
+    def _barre_laterale(self):
+        """Logo, pages, commandes de l'overlay, signature."""
+        z, o, h = self.cote, self.overlay, self.scene.taille[1]
+        z.vider()
+        z.ajouter(Filet(px(1), h, C.TRACK if C.filet else C.BORDER), px(207) - px(1), 0)
+        f = Flux(z, px(16), px(18), px(206 - 32))
+        n = px(38)
+
+        nom = Texte(titre(NOM), 20, True, genre="titre")
+        f.poser(Logo(n, C.COTE))
+        f.poser(nom, n + px(10), (n - nom.h) // 2)
+        z.ajouter(self.nav, px(10), px(18 + 38 + 22))
+
+        # du bas vers le haut
+        y = h - px(14)
+        signature, version = Texte(T(f"by {AUTEUR}", f"par {AUTEUR}"), 11, couleur=C.MUTED, lien=URL_AUTEUR), Texte(f"v{VERSION}", 11, couleur=C.MUTED)
+        y -= signature.h
+        z.ajouter(signature, px(16), y)
+        z.ajouter(version, px(206 - 16) - version.w, y)
+        voir = Bouton(T("Hide overlay", "Masquer l'overlay") if o.voulu else T("Show overlay", "Afficher l'overlay"), o.basculer, "discret", 182, 34,
+                      ("oeil_barre" if o.voulu else "oeil", C.TXT2, 16), C.COTE, True)
+        verrou = Bouton(T("Unlock overlay", "Déverrouiller") if o.verrouille else T("Lock overlay", "Verrouiller"), self._basculer_verrou, "trait",
+                        182, 36, ("cadenas" if o.verrouille else "ouvert", C.TXT, 16), C.COTE, True)
+        info = Texte(T("Drag the overlay where you want it, then lock it.", "Glisse l'overlay où tu veux, puis verrouille-le.")
+                     if not o.verrouille and o.voulu else
+                     T("Overlay hidden.", "Overlay masqué.") if not o.voulu else
+                     T("The overlay will appear in game.", "L'overlay apparaîtra en jeu.") if o.masque_hors_jeu else
+                     T("Overlay on screen.", "Overlay affiché."), 12, couleur=C.MUTED, largeur=172)
+        for e, ecart in ((voir, 14), (verrou, 6), (info, 8)):
+            y -= px(ecart) + e.h
+            z.ajouter(e, px(12 if e is not info else 16), y)
+        if self.maj.dispo:  # n'apparaît que s'il y a une mise à jour
+            v = self.maj.manifeste["version"]
+            b = Bouton(T(f"Update to {v}", f"Installer la {v}"), self.proposer_maj, "plein", 182, 36, fond=C.COTE, etire=True)
+            z.ajouter(b, px(12), y - px(14) - b.h)
 
     def _ecrire_boutons_overlay(self):
-        if not cfg["setup_done"] or not getattr(self, "b_verrou", None) or not self.b_verrou.winfo_exists():
-            return
-        o = self.overlay
-        self.b_verrou.configure(text=titre(T("Unlock overlay", "Déverrouiller") if o.verrouille else T("Lock overlay", "Verrouiller")),
-                                image=icone("cadenas" if o.verrouille else "ouvert", C.TXT, 16))
-        self.b_voir.configure(text=titre(T("Hide overlay", "Masquer l'overlay") if o.voulu else T("Show overlay", "Afficher l'overlay")),
-                              image=icone("oeil_barre" if o.voulu else "oeil", C.TXT2, 16))
-        self.info_overlay.configure(text=T("Drag the overlay where you want it, then lock it.", "Glisse l'overlay où tu veux, puis verrouille-le.")
-                                    if not o.verrouille and o.voulu else
-                                    T("Overlay hidden.", "Overlay masqué.") if not o.voulu else
-                                    T("The overlay will appear in game.", "L'overlay apparaîtra en jeu.") if o.masque_hors_jeu else
-                                    T("Overlay on screen.", "Overlay affiché."))
+        if self.cote:
+            self._barre_laterale()
+            self.scene.relire_souris()
 
-    def aller(self, nom):
-        if self.page:
-            self.page.detruire()
+    # --- Changer de page ---
+    def aller(self, nom, ensuite=None):
+        """Change de page. `ensuite` : ce qu'il faut ouvrir dedans."""
+        if nom == self.nom_page and not ensuite:
+            if nom == "jeux" and self.page.exe:
+                self.page.ouvrir(None)  # re-cliquer sur « Mes jeux » ramène à la liste
+            return
         self.nom_page = nom
-        if nom == "direct":
-            self.page = Accueil(self.zone, self)
-        elif nom == "jeux":
-            self.page = Jeux(self.zone, self)
-        else:
-            self.page = Reglages(self.zone, self, self.rubrique)
-        self.presenter(self.page.page, dy=16)
         self.nav.montrer(nom)
 
-    def presenter(self, page, dx=0, dy=0):
-        """Pose une page dans la fenêtre ; elle glisse de quelques pixels jusqu'à sa place."""
-        if self._sous_voile:  # personne ne verrait le glissement
-            dx = dy = 0
-        page.place(x=dx, y=dy, relwidth=1, relheight=1)
-        self.anim.animer("page", 210, lambda t: page.place(x=round(dx * (1 - t)), y=round(dy * (1 - t)), relwidth=1, relheight=1))
+        def changer():
+            self._poser_page(nom)
+            if ensuite:
+                ensuite(self.page)
+            self._disposer()
+        self.passer(changer)
+
+    def _poser_page(self, nom):
+        """Les pages sont gardées : y revenir ne coûte rien."""
+        if self.page:
+            self.page.cacher()
+        self.page = self.pages.get(nom)
+        if not self.page:
+            self.page = self.pages[nom] = {"direct": Accueil, "jeux": Jeux, "reglages": Reglages}[nom](self)
+            x = px(207) + px(26)
+            self.page.placer(x, 0, self.scene.taille[0] - x, self.scene.taille[1], anime=True)
+        self.page.revenir()
 
     def ouvrir_jeu(self, exe):
-        self.aller("jeux")
-        self.page.ouvrir(exe)
+        self.aller("jeux", lambda page: page.ouvrir(exe, False))
 
     def reglages(self, rubrique):
         self.rubrique = rubrique
-        self.aller("reglages")
+        self.aller("reglages", lambda page: page.revenir())
 
     # ---------- Réglages ----------
     def reglage_change(self, cle, val=None):
         """Applique un réglage qui vient de changer."""
         if val is not None:
             cfg[cle] = val
+        if cle == "theme":  # choisir un thème habille aussi l'overlay
+            cfg["overlay_theme"] = True
         if cle in RECONSTRUIRE:
-            if cle == "scale":
-                ctk.set_widget_scaling(cfg["scale"] / 100)
-            self.root.after(10, self._reconstruire_en_fondu)
+            self.root.after(1 if cle == "theme" else 200, self._reconstruire)  # le choix cliqué finit de glisser d'abord
         elif cle == "autostart":
             systeme.regler_autostart(cfg["autostart"])
         elif cle in ("track_apps", "count_only_games", "screens", "ask_unknown"):
@@ -283,6 +346,14 @@ class App:
             self._minutes = {s.exe: (s.debut, n)}
         self._record = max([150, passe] + s.minutes)
 
+    def _suivre_zoom(self):
+        """La fenêtre est passée sur un écran au zoom différent : elle garde la même taille apparente."""
+        zoom = systeme.zoom(self.root)
+        if zoom != self._zoom and self.root.state() == "normal":
+            geom, self._zoom = self._geometrie_nette(), zoom
+            self._geometrie(geom)
+            self.construire() if self.page else self._habiller()
+
     def _boucle_suivi(self):
         try:
             vu = derniere_entree_windows()
@@ -294,8 +365,10 @@ class App:
             if self._tics % 4 == 0:
                 if self.etat.actif:
                     self.historique.append(self.etat.apm)
+                    self.secondes += 1
                 if self.page and self.root.winfo_viewable():
                     self.page.seconde(self.etat)
+                self._suivre_zoom()
                 if systeme.appel_recu():
                     self._ouvrir()
                 self._surveiller_maj()
@@ -346,9 +419,8 @@ class App:
         elif nom in ("maj_progres", "maj_echec"):
             echec = nom == "maj_echec"
             if self._dialogue_ouvert():
-                self._dialogue_maj.statut.configure(
-                    text=args[0] if echec else T(f"Downloading, {args[0]:.0%}", f"Téléchargement, {args[0] * 100:.0f} %"),
-                    text_color=C.DANGER if echec else C.MUTED)
+                self._dialogue_maj.dire(args[0] if echec else T(f"Downloading, {args[0]:.0%}", f"Téléchargement, {args[0] * 100:.0f} %"),
+                                        C.DANGER if echec else C.MUTED)
             if echec:
                 self._montrer_maj()
         elif nom == "maj_faite":
@@ -414,7 +486,7 @@ class App:
                 w.destroy()
 
         def oui(w):
-            w.statut.configure(text=T("Downloading…", "Téléchargement…"), text_color=C.MUTED)
+            w.dire(T("Downloading…", "Téléchargement…"))
             self.maj.installer()
 
         v = self.maj.manifeste["version"]
@@ -431,50 +503,71 @@ class App:
         """Rappel discret dans la barre latérale, et état dans les réglages."""
         if isinstance(self.page, Reglages):
             self.page.actualiser_maj()
-        b = getattr(self, "b_maj", None)
-        if b and b.winfo_exists():
-            if self.maj.dispo:
-                b.configure(text=titre(T(f"Update to {self.maj.manifeste['version']}", f"Installer la {self.maj.manifeste['version']}")))
-                b.pack(fill="x", pady=(0, 14), before=self.info_overlay)
-            else:
-                b.pack_forget()
+        self._ecrire_boutons_overlay()
 
     # ---------- Fenêtre ----------
+    def _geometrie(self, geom):
+        """Place la fenêtre. Les réglages gardent une taille indépendante du zoom de l'écran."""
+        taille, *pos = geom.replace("+", " ", 1).split(" ")
+        w, h = (round(int(v) * self._zoom) for v in taille.split("x"))
+        self._taille_prevue = w, h
+        self.root.geometry(f"{w}x{h}" + (f"+{pos[0]}" if pos else ""))
+
+    def _geometrie_nette(self):
+        w, h = (round(v / self._zoom) for v in self.scene.taille)
+        return f"{w}x{h}+{self.root.geometry().split('+', 1)[1]}"
+
     def _icone(self):
+        """Le logo du thème, partout où Windows le montre."""
+        ico = fichier_icone(C) or ICO
         try:
-            image = tk.PhotoImage(file=TUILE)
-            self.root.iconphoto(True, image)
-            self.root._icone = image  # garder une référence
+            self.root.iconbitmap(default=ico) if windows.WIN else None
         except tk.TclError:
             journaliser()
-        systeme.poser_icone(self.root)
+        systeme.poser_icone(self.root, ico)
+        self.tray.habiller()
+
+    def _montrer(self):
+        """Ouvre la fenêtre, déjà dessinée."""
+        if not self.page:
+            self.construire()
+        self.scene.rafraichir()
+        self.root.deiconify()
+        self.root.update_idletasks()
+        systeme.colorer_titre(self.root, C.COTE if cfg["setup_done"] else C.BG, C.TXT, not C.clair)
+        self.root.after(150, self._icone)
 
     def _ouvrir(self):
         self.tray.cacher()
-        self.root.deiconify()
+        self._montrer()
         self.root.lift()
         self.root.focus_force()
-        self.root.after(150, self._icone)
 
     def _reduire(self):
-        if self.tray.montrer():
-            self.root.withdraw()
-        else:
+        """Va à côté de l'horloge. La fenêtre rend sa mémoire : elle sera recomposée à l'ouverture."""
+        if not self.tray.montrer():
             self.root.iconify()
+            return False
+        self.root.withdraw()
+        if self._avance:
+            self.root.after_cancel(self._avance)
+            self._avance = None
+        self._oublier()
+        self.scene.vider()
+        vider_memoire()
+        return True
 
     def _reduite(self, e):
         if e.widget is self.root and cfg["tray_on_minimize"] and self.root.state() == "iconic":
             self.root.after(0, self._reduire)
 
     def _fermer(self):
-        if cfg["close_to_tray"] and cfg["setup_done"] and self.tray.montrer():
-            self.root.withdraw()
-        else:
+        if not (cfg["close_to_tray"] and cfg["setup_done"] and self._reduire()):
             self.quitter()
 
     def _sauver_tout(self):
         if self.root.state() == "normal" and cfg["setup_done"]:
-            cfg["win_geom"] = self.root.geometry()
+            cfg["win_geom"] = self._geometrie_nette()
         cfg.enregistrer()
         self.suivi.enregistrer()
 
@@ -483,7 +576,9 @@ class App:
         self.suivi.arreter()
         self.tray.cacher()
         self.overlay.fermer()
+        self.anim.eteindre()
         self.root.destroy()
+        attendre_ecritures()
 
     # ---------- Assistant ----------
     def _assistant_fini(self):
@@ -492,11 +587,11 @@ class App:
         cfg.enregistrer()
         self.overlay.voulu = cfg["overlay_on_start"]
         self.overlay.actualiser()
-        self.construire()
+        self._reconstruire()
 
     def relancer_assistant(self):
         cfg["setup_done"], self.etape_assistant = False, 0
-        self.construire()
+        self._reconstruire()
 
     # ---------- Départ ----------
     def lancer(self):
@@ -506,7 +601,9 @@ class App:
         if cfg["autostart"]:
             systeme.regler_autostart(True)  # garde la commande à jour si le dossier a bougé
         if systeme.AU_DEMARRAGE and cfg["start_minimized"] and cfg["setup_done"]:
-            self.root.after(300, self._reduire)
+            self._reduire()
+        else:
+            self._montrer()
         ancienne = cfg["last_version"] or ("1.0.0" if cfg.existait and cfg["setup_done"] else "")
         if ancienne and numero(ancienne) < numero(VERSION) and not systeme.AU_DEMARRAGE:
             self.root.after(900, self.quoi_de_neuf)
@@ -518,6 +615,7 @@ class App:
 def demarrer():
     systeme.instance_unique()
     systeme.declarer_app()
+    systeme.declarer_zoom()
     try:
         app = App()
     except Exception:

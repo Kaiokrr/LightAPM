@@ -8,7 +8,7 @@ import os
 import shutil
 import time
 
-from noyau.chemins import STATS, ecrire_json, journaliser, lire_json
+from noyau.chemins import STATS, attendre_ecritures, ecrire_json, journaliser, lire_json
 
 JEU, IGNORE, DOUTE = "jeux", "ignore", "doute"
 AFK_APM = 5  # une minute sous ce seuil est une pause : ignorée pour le low
@@ -70,6 +70,7 @@ class Stats:
 
     # --- Fichier ---
     def _charger(self):
+        attendre_ecritures()
         for chemin in (self.chemin, self.chemin + ".bak"):
             if not os.path.exists(chemin):
                 continue
